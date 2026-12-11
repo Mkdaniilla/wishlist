@@ -1,0 +1,278 @@
+/**
+ * Anonymous visitor reservation manager.
+ * Supports:
+ * 1) Supabase (recommended shared real-time DB with safe RLS & unreserve RPC)
+ * 2) Custom Webhook (Google Apps Script / Cloudflare Worker)
+ * 3) Local browser fallback (for local preview before connecting shared storage)
+ */
+
+const MY_TOKENS_KEY = 'wishlist_my_reserve_tokens_v1';
+const LOCAL_RES_KEY = 'wishlist_local_reservations_v1';
+
+function generateToken() {
+  if (window.crypto?.randomUUID) {
+    return window.crypto.randomUUID();
+  }
+  return `tok_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function loadMyReserveTokens() {
+  try {
+    const raw = localStorage.getItem(MY_TOKENS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMyReserveToken(wishId, token) {
+  const map = loadMyReserveTokens();
+  if (token) {
+    map[wishId] = token;
+  } else {
+    delete map[wishId];
+  }
+  try {
+    localStorage.setItem(MY_TOKENS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getMyReserveToken(wishId) {
+  return loadMyReserveTokens()[wishId] || '';
+}
+
+function loadLocalReservations() {
+  try {
+    const raw = localStorage.getItem(LOCAL_RES_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalReservations(map) {
+  try {
+    localStorage.setItem(LOCAL_RES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getReservationProvider(profile) {
+  if (profile?.supabaseUrl?.trim() && profile?.supabaseAnonKey?.trim()) {
+    return 'supabase';
+  }
+  if (profile?.reservationWebhookUrl?.trim()) {
+    return 'webhook';
+  }
+  return 'local';
+}
+
+function supabaseHeaders(apiKey) {
+  const key = apiKey.trim();
+  const headers = {
+    apikey: key,
+    'Content-Type': 'application/json',
+  };
+  // Legacy anon JWT keys work in Authorization; new sb_publishable_ keys must only go in apikey
+  if (!key.startsWith('sb_')) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
+}
+
+function cleanBaseUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+export async function fetchReservedWishIds(profile) {
+  const provider = getReservationProvider(profile);
+
+  if (provider === 'supabase') {
+    try {
+      const base = cleanBaseUrl(profile.supabaseUrl);
+      const res = await fetch(`${base}/rest/v1/reservations?select=wish_id`, {
+        headers: supabaseHeaders(profile.supabaseAnonKey),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        return { ok: false, provider, reservedIds: new Set(), error: `Supabase HTTP ${res.status}` };
+      }
+      const rows = await res.json();
+      const set = new Set((rows || []).map((r) => r.wish_id));
+      return { ok: true, provider, reservedIds: set };
+    } catch {
+      return { ok: false, provider, reservedIds: new Set(), error: 'Не удалось загрузить брони из Supabase' };
+    }
+  }
+
+  if (provider === 'webhook') {
+    try {
+      const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        return { ok: false, provider, reservedIds: new Set(), error: `Webhook HTTP ${res.status}` };
+      }
+      const data = await res.json();
+      const ids = Array.isArray(data?.reservedIds) ? data.reservedIds : [];
+      return { ok: true, provider, reservedIds: new Set(ids) };
+    } catch {
+      return { ok: false, provider, reservedIds: new Set(), error: 'Не удалось загрузить брони с сервера' };
+    }
+  }
+
+  const localMap = loadLocalReservations();
+  return {
+    ok: true,
+    provider: 'local',
+    reservedIds: new Set(Object.keys(localMap)),
+  };
+}
+
+export async function reserveWishAnonymously(wishId, profile) {
+  const provider = getReservationProvider(profile);
+  const cancelToken = generateToken();
+
+  if (provider === 'supabase') {
+    try {
+      const base = cleanBaseUrl(profile.supabaseUrl);
+      const res = await fetch(`${base}/rest/v1/reservations`, {
+        method: 'POST',
+        headers: {
+          ...supabaseHeaders(profile.supabaseAnonKey),
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({
+          wish_id: wishId,
+          cancel_token: cancelToken,
+        }),
+      });
+
+      if (res.status === 409) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Кто-то только что уже забронировал этот подарок!',
+        };
+      }
+      if (!res.ok) {
+        return { ok: false, error: `Ошибка бронирования (${res.status})` };
+      }
+
+      saveMyReserveToken(wishId, cancelToken);
+      return { ok: true, provider };
+    } catch {
+      return { ok: false, error: 'Не удалось подключиться к Supabase для бронирования.' };
+    }
+  }
+
+  if (provider === 'webhook') {
+    try {
+      const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'reserve',
+          wishId,
+          cancelToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.conflict) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Кто-то только что уже забронировал этот подарок!',
+        };
+      }
+      if (!res.ok || data?.ok === false) {
+        return { ok: false, error: data?.error || 'Не удалось забронировать подарок.' };
+      }
+      saveMyReserveToken(wishId, cancelToken);
+      return { ok: true, provider };
+    } catch {
+      return { ok: false, error: 'Ошибка соединения с сервером бронирования.' };
+    }
+  }
+
+  // Local mode
+  const localMap = loadLocalReservations();
+  if (localMap[wishId]) {
+    return {
+      ok: false,
+      conflict: true,
+      error: 'Этот подарок уже забронирован.',
+    };
+  }
+  localMap[wishId] = { reservedAt: new Date().toISOString() };
+  saveLocalReservations(localMap);
+  saveMyReserveToken(wishId, cancelToken);
+  return { ok: true, provider: 'local' };
+}
+
+export async function unreserveWishAnonymously(wishId, profile) {
+  const provider = getReservationProvider(profile);
+  const cancelToken = getMyReserveToken(wishId);
+
+  if (provider === 'supabase') {
+    if (!cancelToken) {
+      return { ok: false, error: 'Отменить бронь можно только с устройства, на котором она была создана.' };
+    }
+    try {
+      const base = cleanBaseUrl(profile.supabaseUrl);
+      const res = await fetch(`${base}/rest/v1/rpc/unreserve_wish`, {
+        method: 'POST',
+        headers: supabaseHeaders(profile.supabaseAnonKey),
+        body: JSON.stringify({
+          p_wish_id: wishId,
+          p_token: cancelToken,
+        }),
+      });
+      if (!res.ok) {
+        return { ok: false, error: `Не удалось снять бронь (${res.status})` };
+      }
+      const removed = await res.json();
+      if (!removed) {
+        return { ok: false, error: 'Бронь уже снята или создана с другого устройства.' };
+      }
+      saveMyReserveToken(wishId, null);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Ошибка сети при снятии брони.' };
+    }
+  }
+
+  if (provider === 'webhook') {
+    if (!cancelToken) {
+      return { ok: false, error: 'Отменить бронь можно только с устройства, на котором она была создана.' };
+    }
+    try {
+      const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'unreserve',
+          wishId,
+          cancelToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        return { ok: false, error: data?.error || 'Не удалось снять бронь.' };
+      }
+      saveMyReserveToken(wishId, null);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Ошибка сети при снятии брони.' };
+    }
+  }
+
+  const localMap = loadLocalReservations();
+  delete localMap[wishId];
+  saveLocalReservations(localMap);
+  saveMyReserveToken(wishId, null);
+  return { ok: true };
+}

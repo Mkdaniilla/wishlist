@@ -1,0 +1,24 @@
+{
+  "profile": {
+    "title": "Вишлист Даниила",
+    "ownerName": "",
+    "subtitle": "Собрал здесь идеи подарков, которые искренне порадуют. Любой подарок можно анонимно забронировать в один клик прямо на сайте — чтобы подарки не повторялись!",
+    "contactNote": "Нажмите «Забронировать» на карточке — для остальных подарок станет занятым, а кто именно его выбрал, останется сюрпризом ✨",
+    "currency": "₽",
+    "eventLabel": "Ближайший повод",
+    "eventDate": "",
+    "occasions": [
+      "День рождения",
+      "Новый год",
+      "Просто так",
+      "Для дома",
+      "Техника",
+      "Книги и хобби"
+    ],
+    "supabaseUrl": "https://hfspfffbyukqetbxvofn.supabase.co",
+    "supabaseAnonKey": "sb_publishable_0fHgLFVLLNDdobUEyn58vw_0i1kxlGJ",
+    "reservationWebhookUrl": "",
+    "parserProxyUrl": ""
+  },
+  "wishes": []
+}

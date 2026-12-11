@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Мой Вишлист</title>
+  <meta name="description" content="Персональный вишлист с анонимным бронированием подарков на базе GitHub Pages" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎁</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="glow glow-1"></span>
+    <span class="glow glow-2"></span>
+    <span class="glow glow-3"></span>
+    <div class="bokeh-field">
+      <span class="bokeh b1">✦</span>
+      <span class="bokeh b2">✧</span>
+      <span class="bokeh b3">•</span>
+      <span class="bokeh b4">✦</span>
+      <span class="bokeh b5">✧</span>
+      <span class="bokeh b6">•</span>
+      <span class="bokeh b7">✦</span>
+      <span class="bokeh b8">✧</span>
+    </div>
+  </div>
+
+  <div class="confetti-layer" id="confettiLayer" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="./" class="brand" id="brandLink">
+        <span class="brand-icon" aria-hidden="true">🎁</span>
+        <span class="brand-text" id="topbarBrand">Вишлист</span>
+      </a>
+      <div class="topbar-actions">
+        <button type="button" class="icon-pill" id="sharePageBtn" title="Скопировать ссылку на вишлист">
+          <span aria-hidden="true">🔗</span>
+          <span class="pill-label">Поделиться</span>
+        </button>
+        <button type="button" class="icon-pill" id="themeToggleBtn" title="Переключить тему" aria-label="Переключить тему">
+          <span id="themeIcon" aria-hidden="true">🌙</span>
+        </button>
+        <button type="button" class="icon-pill admin-pill" id="openAdminBtn" title="Управление вишлистом">
+          <span aria-hidden="true">✨</span>
+          <span class="pill-label" id="adminBtnLabel">Управление</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="draftBanner" class="draft-banner hidden" role="status">
+      <div class="draft-banner-text">
+        <span>📝</span>
+        <span><strong>Локальный черновик:</strong> изменения сейчас сохранены только в этом браузере. Подключите GitHub-токен или скачайте <code>wishes.json</code> для публикации.</span>
+      </div>
+      <div class="draft-banner-actions">
+        <button type="button" class="btn btn-sm btn-secondary" id="bannerAdminBtn">Подключить GitHub</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="discardDraftBtn">Сбросить черновик</button>
+      </div>
+    </div>
+
+    <section class="hero-card" aria-labelledby="heroTitle">
+      <div class="hero-shimmer" aria-hidden="true"></div>
+      <div class="hero-decor" aria-hidden="true">
+        <span class="sparkle s1">✦</span>
+        <span class="sparkle s2">✧</span>
+        <span class="sparkle s3">✦</span>
+      </div>
+
+      <div class="hero-main-grid">
+        <div class="hero-copy">
+          <div class="hero-top-row">
+            <span class="festive-badge" id="heroBadge">✨ Праздничный список желаний</span>
+            <span class="countdown-pill hidden" id="countdownPill"></span>
+          </div>
+
+          <h1 class="hero-title" id="heroTitle">Вишлист Даниила</h1>
+          <p class="hero-subtitle" id="heroSubtitle">
+            Собрал здесь идеи подарков, которые искренне порадуют. Любой подарок можно анонимно забронировать в один клик прямо на сайте — чтобы подарки не повторялись!
+          </p>
+        </div>
+
+        <div class="hero-emblem">
+          <button type="button" class="gift-orb" id="heroGiftBtn" title="Нажмите, чтобы запустить конфетти!" aria-label="Подарочная коробка — нажмите для конфетти">
+            <div class="gift-orb-ring"></div>
+            <div class="gift-box-art">
+              <svg viewBox="0 0 120 120" class="gift-svg" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="boxGrad" x1="20" y1="45" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#EB7B55"/>
+                    <stop offset="1" stop-color="#C94F2D"/>
+                  </linearGradient>
+                  <linearGradient id="ribbonGrad" x1="50" y1="20" x2="72" y2="108" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#F8C86A"/>
+                    <stop offset="1" stop-color="#E59934"/>
+                  </linearGradient>
+                </defs>
+                <ellipse cx="60" cy="107" rx="34" ry="6" fill="rgba(128,68,36,0.16)"/>
+                <g class="gift-peek-glow">
+                  <circle cx="60" cy="46" r="16" fill="rgba(255, 207, 94, 0.48)"/>
+                  <path d="M60 32L63.5 40.5L72.5 41.3L65.6 47.1L67.8 56L60 51.1L52.2 56L54.4 47.1L47.5 41.3L56.5 40.5L60 32Z" fill="#FFE082"/>
+                </g>
+                <rect x="24" y="49" width="72" height="54" rx="12" fill="url(#boxGrad)"/>
+                <rect x="53" y="49" width="14" height="54" fill="url(#ribbonGrad)"/>
+                <g class="gift-lid">
+                  <rect x="19" y="34" width="82" height="19" rx="7" fill="#E06741"/>
+                  <rect x="53" y="34" width="14" height="19" fill="url(#ribbonGrad)"/>
+                  <path d="M59 35C49 20 34 20 33 28C32 35 47 36 59 35Z" fill="#F5B851"/>
+                  <path d="M61 35C71 20 86 20 87 28C88 35 73 36 61 35Z" fill="#F5B851"/>
+                  <circle cx="60" cy="34" r="5.5" fill="#FCE09B"/>
+                </g>
+              </svg>
+            </div>
+            <span class="orb-star os1">✦</span>
+            <span class="orb-star os2">✧</span>
+            <span class="orb-star os3">★</span>
+            <span class="gift-hint-pill">Нажми! 🎉</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="hero-footer">
+        <div class="hero-stats" id="heroStats">
+          <div class="stat-chip">
+            <span class="stat-num" id="statTotal">0</span>
+            <span class="stat-label">всего идей</span>
+          </div>
+          <div class="stat-chip stat-free">
+            <span class="stat-num" id="statFree">0</span>
+            <span class="stat-label">свободно</span>
+          </div>
+          <div class="stat-chip stat-gifted">
+            <span class="stat-num" id="statGifted">0</span>
+            <span class="stat-label">занято</span>
+          </div>
+        </div>
+
+        <div class="hero-contact" id="heroContactBox">
+          <p class="contact-note" id="heroContactNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="filters-panel" aria-label="Фильтры и поиск подарков">
+      <div class="occasions-row" id="occasionsFilterRow" role="tablist" aria-label="Фильтр по поводу"></div>
+
+      <div class="controls-row">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            class="input search-input"
+            placeholder="Поиск по названию, заметке или магазину..."
+            aria-label="Поиск подарков"
+          />
+        </div>
+
+        <div class="selects-wrap">
+          <select id="statusFilter" class="select" aria-label="Статус подарка">
+            <option value="all">Все подарки</option>
+            <option value="available">Только свободные</option>
+            <option value="taken">Забронировано / Подарено</option>
+          </select>
+
+          <select id="budgetFilter" class="select" aria-label="Бюджет">
+            <option value="all">Любой бюджет</option>
+            <option value="under2k">До 2 000</option>
+            <option value="2k_10k">2 000 – 10 000</option>
+            <option value="over10k">От 10 000</option>
+          </select>
+
+          <select id="sortSelect" class="select" aria-label="Сортировка">
+            <option value="custom">По порядку</option>
+            <option value="priority">Сначала «Очень хочу»</option>
+            <option value="price_asc">Сначала дешевле</option>
+            <option value="price_desc">Сначала дороже</option>
+            <option value="newest">Сначала новые</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section aria-live="polite">
+      <div id="wishesGrid" class="wishes-grid"></div>
+
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-emoji animated-gift" aria-hidden="true">🎁</div>
+        <h2 class="empty-title" id="emptyTitle">Список пока пустой</h2>
+        <p class="empty-desc" id="emptyDesc">
+          Вставьте ссылку на любой товар в панели управления — название, фото и цена подтянутся автоматически!
+        </p>
+        <button type="button" class="btn btn-primary" id="emptyActionBtn">✨ Добавить первый подарок</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Сделано с теплом для друзей и близких · GitHub Pages</span>
+      <button type="button" class="footer-admin-link" id="footerAdminBtn">🔒 Панель управления</button>
+    </div>
+  </footer>
+
+  <!-- Gift / Anonymous Reserve Detail Modal -->
+  <div id="giftModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="giftModalTitle">
+    <div class="modal-card modal-gift">
+      <button type="button" class="modal-close" data-close-modal="giftModal" aria-label="Закрыть">✕</button>
+      <div class="gift-modal-layout">
+        <div class="gift-modal-media" id="giftModalMedia"></div>
+        <div class="gift-modal-body">
+          <div class="gift-modal-badges" id="giftModalBadges"></div>
+          <h2 class="gift-modal-title" id="giftModalTitle"></h2>
+          <div class="gift-modal-price-row">
+            <span class="gift-modal-price" id="giftModalPrice"></span>
+            <span class="gift-modal-store" id="giftModalStore"></span>
+          </div>
+          <p class="gift-modal-note hidden" id="giftModalNote"></p>
+          <p class="gift-modal-desc hidden" id="giftModalDesc"></p>
+
+          <div class="gift-reserve-box">
+            <h3 class="reserve-box-title">Анонимное бронирование</h3>
+            <p class="reserve-box-text" id="giftReserveHint">
+              Отметьте подарок в один клик — другие гости увидят, что он уже занят, а автор списка не узнает, кто именно его подарит.
+            </p>
+            <div id="giftReserveStatusBadge" class="reserve-status-pill hidden"></div>
+            <div class="gift-modal-actions">
+              <button type="button" class="btn btn-primary hidden" id="modalReserveBtn">
+                🎁 Я подарю (забронировать)
+              </button>
+              <button type="button" class="btn btn-secondary hidden" id="modalUnreserveBtn">
+                ↩️ Отменить мою бронь
+              </button>
+              <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline hidden" id="giftStoreLinkBtn">
+                🛍️ Открыть в магазине ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Modal -->
+  <div id="adminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+    <div class="modal-card modal-admin">
+      <div class="admin-header">
+        <div>
+          <h2 id="adminModalTitle" class="admin-title">Управление вишлистом</h2>
+          <p class="admin-status-line" id="adminConnectionBadge">Не подключено</p>
+        </div>
+        <div class="admin-header-actions">
+          <button type="button" class="btn btn-sm btn-ghost hidden" id="syncGithubBtn">🔄 Обновить из GitHub</button>
+          <button type="button" class="btn btn-sm btn-ghost hidden" id="logoutAdminBtn">Выйти</button>
+          <button type="button" class="modal-close static-close" data-close-modal="adminModal" aria-label="Закрыть">✕</button>
+        </div>
+      </div>
+
+      <!-- Auth Screen -->
+      <div id="adminAuthView" class="admin-auth-view">
+        <div class="auth-cards-grid">
+          <form id="githubAuthForm" class="auth-panel">
+            <h3>🔑 Подключение к GitHub</h3>
+            <p class="muted-text">
+              Все подарки и фото хранятся прямо в вашем репозитории. Вход выполняется через личный Fine-grained токен GitHub.
+            </p>
+
+            <div class="form-row-3">
+              <label class="field">
+                <span>Владелец (username)</span>
+                <input type="text" id="ghOwnerInput" class="input" required placeholder="Mkdaniilla" />
+              </label>
+              <label class="field">
+                <span>Репозиторий</span>
+                <input type="text" id="ghRepoInput" class="input" required placeholder="wishlist" />
+              </label>
+              <label class="field">
+                <span>Ветка</span>
+                <input type="text" id="ghBranchInput" class="input" required value="main" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>GitHub Fine-grained Token (PAT)</span>
+              <input
+                type="password"
+                id="ghTokenInput"
+                class="input"
+                required
+                autocomplete="off"
+                placeholder="github_pat_..."
+              />
+            </label>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="rememberTokenCheck" checked />
+              <span>Запомнить токен в этом браузере (только локально)</span>
+            </label>
+
+            <div id="ghAuthError" class="inline-alert error hidden"></div>
+
+            <div class="auth-actions">
+              <button type="submit" class="btn btn-primary" id="connectGithubBtn">Подключиться и открыть</button>
+              <button type="button" class="btn btn-outline" id="enterDraftModeBtn">
+                📝 Попробовать в черновике
+              </button>
+            </div>
+
+            <details class="token-guide">
+              <summary>Как получить токен за 1 минуту?</summary>
+              <ol>
+                <li>
+                  Откройте страницу создания токена:
+                  <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
+                    github.com/settings/personal-access-tokens/new ↗
+                  </a>
+                </li>
+                <li>Укажите любое имя (например, <code>wishlist-admin</code>) и срок действия.</li>
+                <li>В разделе <strong>Repository access</strong> выберите <strong>Only select repositories</strong> → ваш репозиторий вишлиста.</li>
+                <li>В <strong>Repository permissions</strong> найдите <strong>Contents</strong> и выберите <strong>Read and write</strong>.</li>
+                <li>Нажмите <strong>Generate token</strong> и вставьте его в поле выше.</li>
+              </ol>
+            </details>
+          </form>
+        </div>
+      </div>
+
+      <!-- Authenticated Workspace -->
+      <div id="adminWorkspaceView" class="admin-workspace hidden">
+        <div class="admin-tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-admin-tab="wishes" role="tab">🎁 Подарки</button>
+          <button type="button" class="tab-btn" data-admin-tab="settings" role="tab">⚙️ Настройки и бронирование</button>
+        </div>
+
+        <!-- Tab 1: Wishes -->
+        <div id="tabWishes" class="admin-tab-panel">
+          <form id="wishForm" class="wish-editor-card">
+            <div class="editor-head">
+              <h3 id="wishFormHeading">✨ Добавить подарок по ссылке</h3>
+              <button type="button" class="btn btn-sm btn-ghost hidden" id="cancelEditBtn">Отменить редактирование</button>
+            </div>
+
+            <!-- Magic URL Parser Box -->
+            <div class="magic-url-box">
+              <label class="field-label-strong" for="wishUrlInput">
+                🔗 Вставьте ссылку на товар — название, картинка и цена определятся сами
+              </label>
+              <div class="url-parse-row">
+                <input
+                  type="url"
+                  id="wishUrlInput"
+                  class="input"
+                  placeholder="https://www.dns-shop.ru/... или ссылка на любой магазин"
+                />
+                <button type="button" class="btn btn-primary" id="parseUrlBtn">
+                  <span id="parseBtnText">🪄 Распознать</span>
+                </button>
+              </div>
+              <div id="parseStatusBox" class="parse-status hidden" aria-live="polite"></div>
+            </div>
+
+            <div class="form-grid-2">
+              <label class="field span-2">
+                <span>Название подарка *</span>
+                <input type="text" id="wishTitleInput" class="input" required placeholder="Например: Беспроводные наушники Sony WH-1000XM5" />
+              </label>
+
+              <label class="field">
+                <span>Примерная цена</span>
+                <input type="number" id="wishPriceInput" class="input" min="0" step="1" placeholder="4990" />
+              </label>
+
+              <div class="field-pair">
+                <label class="field">
+                  <span>Валюта</span>
+                  <select id="wishCurrencyInput" class="select">
+                    <option value="₽">₽ (RUB)</option>
+                    <option value="$">$ (USD)</option>
+                    <option value="€">€ (EUR)</option>
+                    <option value="₸">₸ (KZT)</option>
+                    <option value="BYN">BYN</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Магазин</span>
+                  <input type="text" id="wishStoreInput" class="input" placeholder="Ozon / DNS / Apple..." />
+                </label>
+              </div>
+
+              <div class="field span-2">
+                <span>Картинка (URL или вставьте скриншот через Ctrl+V)</span>
+                <div class="image-input-row">
+                  <input type="text" id="wishImageInput" class="input" placeholder="https://... или загрузите файл / Ctrl+V" />
+                  <label class="btn btn-outline file-upload-btn">
+                    📷 Загрузить
+                    <input type="file" id="wishImageFileInput" accept="image/*" hidden />
+                  </label>
+                </div>
+                <div class="image-preview-strip" id="wishImagePreviewBox">
+                  <span class="muted-text small">Подсказка: можно скопировать картинку товара в буфер и нажать <strong>Ctrl+V</strong> прямо здесь.</span>
+                </div>
+              </div>
+
+              <div class="field span-2">
+                <span>Поводы / категории</span>
+                <div id="wishOccasionsSelector" class="chip-selector"></div>
+              </div>
+
+              <label class="field">
+                <span>Приоритет</span>
+                <select id="wishPriorityInput" class="select">
+                  <option value="high">🔥 Очень хочу</option>
+                  <option value="medium" selected>✨ Будет супер</option>
+                  <option value="low">💛 Пригодится</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Статус</span>
+                <select id="wishStatusInput" class="select">
+                  <option value="available">🟢 Свободно</option>
+                  <option value="reserved">🎀 Забронировано</option>
+                  <option value="gifted">🎁 Уже подарили</option>
+                </select>
+              </label>
+
+              <label class="field span-2">
+                <span>Пожелание / комментарий (цвет, размер, модель)</span>
+                <textarea id="wishNoteInput" class="textarea" rows="2" placeholder="Например: Чёрный цвет или размер L, буду очень рад!"></textarea>
+              </label>
+            </div>
+
+            <div id="wishFormFeedback" class="inline-alert hidden"></div>
+
+            <div class="editor-submit-row">
+              <button type="submit" class="btn btn-primary" id="saveWishBtn">💾 Сохранить подарок</button>
+            </div>
+          </form>
+
+          <div class="admin-list-section">
+            <div class="admin-list-header">
+              <h3>Список подарков (<span id="adminWishCount">0</span>)</h3>
+              <button type="button" class="btn btn-sm btn-outline" id="exportJsonBtn">⬇️ Скачать wishes.json</button>
+            </div>
+            <div id="adminWishesList" class="admin-wishes-list"></div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Settings & Anonymous Reservations -->
+        <div id="tabSettings" class="admin-tab-panel hidden">
+          <form id="settingsForm" class="wish-editor-card">
+            <h3>⚙️ Профиль и оформление</h3>
+            <div class="form-grid-2">
+              <label class="field">
+                <span>Заголовок вишлиста</span>
+                <input type="text" id="setTitleInput" class="input" required placeholder="Мой Вишлист" />
+              </label>
+              <label class="field">
+                <span>Ваше имя (необязательно)</span>
+                <input type="text" id="setOwnerInput" class="input" placeholder="Например: Даниил" />
+              </label>
+              <label class="field span-2">
+                <span>Приветствие для друзей</span>
+                <textarea id="setSubtitleInput" class="textarea" rows="2"></textarea>
+              </label>
+              <label class="field span-2">
+                <span>Подсказка про анонимное бронирование</span>
+                <input type="text" id="setContactNoteInput" class="input" />
+              </label>
+              <label class="field">
+                <span>Валюта по умолчанию</span>
+                <select id="setCurrencyInput" class="select">
+                  <option value="₽">₽ (RUB)</option>
+                  <option value="$">$ (USD)</option>
+                  <option value="€">€ (EUR)</option>
+                  <option value="₸">₸ (KZT)</option>
+                  <option value="BYN">BYN</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Ближайший повод (для таймера)</span>
+                <input type="text" id="setEventLabelInput" class="input" placeholder="День рождения" />
+              </label>
+              <label class="field">
+                <span>Дата события (необязательно)</span>
+                <input type="date" id="setEventDateInput" class="input" />
+              </label>
+              <label class="field">
+                <span>Теги поводов (через запятую)</span>
+                <input type="text" id="setOccasionsInput" class="input" placeholder="День рождения, Новый год, Просто так, Техника" />
+              </label>
+            </div>
+
+            <div class="settings-divider"></div>
+
+            <div class="reservation-setup-box">
+              <div class="reservation-setup-head">
+                <h3>🔒 Общее анонимное бронирование для всех друзей</h3>
+                <span id="reservationModeBadge" class="mode-badge">Локальный режим</span>
+              </div>
+              <p class="muted-text small">
+                Чтобы друзья видели брони друг друга с разных телефонов, подключите бесплатный <strong>Supabase</strong> (2 минуты) или свой Webhook (Google Apps Script / Cloudflare Worker). Без этого брони сохраняются только локально в одном браузере.
+              </p>
+
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Supabase Project URL</span>
+                  <input type="url" id="setSupabaseUrlInput" class="input" placeholder="https://xxxx.supabase.co" />
+                </label>
+                <label class="field">
+                  <span>Supabase Publishable / Anon Key</span>
+                  <input type="text" id="setSupabaseKeyInput" class="input" placeholder="eyJ..." />
+                </label>
+              </div>
+
+              <details class="token-guide">
+                <summary>📋 Инструкция: как бесплатно настроить Supabase за 2 минуты</summary>
+                <ol>
+                  <li>Создайте бесплатный проект на <a href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">supabase.com ↗</a>.</li>
+                  <li>Откройте <strong>SQL Editor</strong> → вставьте и запустите этот SQL-код:</li>
+                </ol>
+                <div class="sql-box">
+                  <pre id="supabaseSqlCode">create table if not exists public.reservations (
+  wish_id text primary key,
+  cancel_token text not null,
+  reserved_at timestamptz not null default now()
+);
+alter table public.reservations enable row level security;
+create policy "Public read reserved ids" on public.reservations for select to anon, authenticated using (true);
+create policy "Public insert reservation" on public.reservations for insert to anon, authenticated with check (char_length(wish_id) > 0 and char_length(cancel_token) >= 8);
+revoke select on public.reservations from anon, authenticated;
+grant select (wish_id, reserved_at) on public.reservations to anon, authenticated;
+grant insert (wish_id, cancel_token) on public.reservations to anon, authenticated;
+create or replace function public.unreserve_wish(p_wish_id text, p_token text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare deleted_count int;
+begin
+  delete from public.reservations where wish_id = p_wish_id and cancel_token = p_token;
+  get diagnostics deleted_count = row_count;
+  return deleted_count > 0;
+end;
+$$;
+revoke all on function public.unreserve_wish(text, text) from public;
+grant execute on function public.unreserve_wish(text, text) to anon, authenticated;</pre>
+                  <button type="button" class="btn btn-sm btn-secondary" id="copySqlBtn">📋 Скопировать SQL</button>
+                </div>
+                <ol start="3">
+                  <li>В <strong>Project Settings → API</strong> скопируйте <strong>Project URL</strong> и <strong>anon / publishable key</strong> в поля выше и нажмите «Сохранить настройки».</li>
+                </ol>
+              </details>
+
+              <details class="token-guide">
+                <summary>Альтернатива: Google Apps Script / Cloudflare Worker URL</summary>
+                <label class="field" style="margin-top: 10px;">
+                  <span>URL эндпоинта бронирования</span>
+                  <input type="url" id="setWebhookUrlInput" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
+                </label>
+                <label class="field" style="margin-top: 10px;">
+                  <span>Свой URL прокси-парсера ссылок (опционально)</span>
+                  <input type="url" id="setProxyInput" class="input" placeholder="https://my-worker.workers.dev" />
+                </label>
+              </details>
+            </div>
+
+            <div id="settingsFeedback" class="inline-alert hidden"></div>
+            <div class="editor-submit-row">
+              <button type="submit" class="btn btn-primary" id="saveSettingsBtn">💾 Сохранить настройки</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
