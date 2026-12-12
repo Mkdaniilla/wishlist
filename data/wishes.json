@@ -2,8 +2,8 @@
   "profile": {
     "title": "Вишлист Даниила",
     "ownerName": "",
-    "subtitle": "Собрал здесь идеи подарков, которые искренне порадуют. Любой подарок можно анонимно забронировать в один клик прямо на сайте — чтобы подарки не повторялись!",
-    "contactNote": "Нажмите «Забронировать» на карточке — для остальных подарок станет занятым, а кто именно его выбрал, останется сюрпризом ✨",
+    "subtitle": "Собрал здесь идеи подарков, которые искренне порадуют. Листайте вниз и бронируйте понравившийся подарок анонимно в один клик — чтобы подарки не повторялись!",
+    "contactNote": "Нажмите «Я подарю» на карточке — подарок отметится как занятый, а кто именно его выбрал, останется сюрпризом ✨",
     "currency": "₽",
     "eventLabel": "Ближайший повод",
     "eventDate": "",
@@ -20,5 +20,81 @@
     "reservationWebhookUrl": "",
     "parserProxyUrl": ""
   },
-  "wishes": []
+  "wishes": [
+    {
+      "id": "w_ztto_jt906_pedals",
+      "title": "Велосипедные педали ZTTO JT906 нейлоновые синие (9/16\")",
+      "url": "https://market.yandex.ru/card/velosipednyye-pedali-ztto-jt906-neylonovyye-siniye-para-916-dyuyma/247065741592285184?do-waremd5=d-muxOWP_WDPxQIXk_w-yw&nid=65460214&ogV=418&bnplSelectedPlan=4",
+      "price": null,
+      "currency": "₽",
+      "store": "Яндекс Маркет",
+      "image": "assets/uploads/ztto-jt906-pedals.webp",
+      "isCutout": true,
+      "watermark": "ZTTO JT906",
+      "specs": [
+        "Нейлон",
+        "9/16 дюйма",
+        "Синие",
+        "Пара",
+        "~314 г"
+      ],
+      "occasions": [
+        "Книги и хобби",
+        "День рождения"
+      ],
+      "priority": "high",
+      "status": "available",
+      "note": "Лёгкие нейлоновые платформенные педали ZTTO JT906 с металлическими шипами, резьба 9/16\", цвет синий.",
+      "createdAt": "2026-12-12T00:35:00.000Z"
+    },
+    {
+      "id": "w_ssy_chest_mount",
+      "title": "Крепление телефона на грудь SSY",
+      "url": "https://market.yandex.ru/card/krepleniye-telefona-na-grud-ssy/5736015637?do-waremd5=HN4Hu3_10qGxMl5aquDfwA&nid=70312556&ogV=418&bnplSelectedPlan=4",
+      "price": null,
+      "currency": "₽",
+      "store": "Яндекс Маркет",
+      "image": "assets/uploads/ssy-chest-mount.webp",
+      "isCutout": true,
+      "watermark": "SSY MOUNT",
+      "specs": [
+        "Нагрудное",
+        "Для смартфона",
+        "Съёмка POV"
+      ],
+      "occasions": [
+        "Техника",
+        "Книги и хобби"
+      ],
+      "priority": "medium",
+      "status": "available",
+      "note": "Удобное нагрудное крепление для телефона — отлично подходит для съёмки велопоездок от первого лица.",
+      "createdAt": "2026-12-12T00:40:00.000Z"
+    },
+    {
+      "id": "w_giyo_gp42s_pump",
+      "title": "Насос велосипедный GIYO GP-42S (T-образная ручка, AV/FV)",
+      "url": "https://market.yandex.ru/card/nasos-velosipednyy-giyo-gp-42s-t-obraznaya-ruchka-avfv/103195221366?do-waremd5=7HDgIuTPUqyRP9P8cbnGjQ&nid=65411960&ogV=418&bnplSelectedPlan=4",
+      "price": null,
+      "currency": "₽",
+      "store": "Яндекс Маркет",
+      "image": "assets/uploads/giyo-gp42s-pump.webp",
+      "isCutout": true,
+      "watermark": "GIYO GP-42S",
+      "specs": [
+        "T-ручка",
+        "AV / FV",
+        "До 120 PSI",
+        "Компактный"
+      ],
+      "occasions": [
+        "Книги и хобби",
+        "Просто так"
+      ],
+      "priority": "medium",
+      "status": "available",
+      "note": "Компактный телескопический велонасос с удобной T-образной ручкой, подходит под авто (AV) и вело (FV) ниппель.",
+      "createdAt": "2026-12-12T00:41:00.000Z"
+    }
+  ]
 }

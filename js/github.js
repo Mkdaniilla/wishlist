@@ -290,12 +290,11 @@ async function compressImageBlob(fileOrBlob, maxDim = 1200) {
             return;
           }
           canvas.toBlob(
-            (jpgBlob) => {
-              if (jpgBlob) resolve({ blob: jpgBlob, ext: 'jpg' });
+            (pngBlob) => {
+              if (pngBlob) resolve({ blob: pngBlob, ext: 'png' });
               else reject(new Error('Canvas compression failed'));
             },
-            'image/jpeg',
-            0.86
+            'image/png'
           );
         },
         'image/webp',

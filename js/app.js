@@ -1,4 +1,10 @@
-import { parseProductUrl, detectStoreInfo, isSafeHttpUrl, normalizeUrl } from './parser.js';
+import {
+  parseProductUrl,
+  detectStoreInfo,
+  isSafeHttpUrl,
+  normalizeUrl,
+  buildSpatialWatermark,
+} from './parser.js';
 import {
   detectDefaultRepoConfig,
   saveRepoConfig,
@@ -18,6 +24,7 @@ import {
   getMyReserveToken,
   getReservationProvider,
 } from './reservations.js';
+import { processBlobForCutout, tryCutoutRemoteImageUrl } from './cutout.js';
 
 const DRAFT_STORAGE_KEY = 'wishlist_local_draft_v1';
 const THEME_STORAGE_KEY = 'wishlist_theme_v1';
@@ -28,32 +35,23 @@ const PRIORITY_META = {
   low: { label: '💛 Пригодится', cls: 'priority-low', weight: 1 },
 };
 
-const STATUS_META = {
-  available: { label: 'Свободно', badge: '' },
-  reserved: { label: 'Забронировано', badge: '🎀 Забронировано' },
-  gifted: { label: 'Подарено', badge: '🎁 Уже подарили' },
-};
-
 const OCCASION_EMOJI = [
   { re: /день\s*рожд|др/i, icon: '🎂' },
   { re: /нов(ый|ого)\s*год|рождеств/i, icon: '🎄' },
   { re: /просто\s*так|без\s*повода/i, icon: '✨' },
   { re: /дом|уют|интерьер/i, icon: '🏠' },
   { re: /техник|гаджет|электрон/i, icon: '💻' },
-  { re: /книг|хобби|творч/i, icon: '📚' },
-  { re: /одежд|стиль|красот/i, icon: '🧣' },
-  { re: /путешеств|поездк/i, icon: '🧳' },
-  { re: /спорт|здоров/i, icon: '🏃' },
+  { re: /книг|хобби|творч|вело|спорт/i, icon: '🚴' },
 ];
 
 const DEFAULT_DATA = {
   profile: {
-    title: 'Мой Вишлист',
+    title: 'Вишлист Даниила',
     ownerName: '',
     subtitle:
-      'Собрал здесь идеи подарков, которые искренне порадуют. Любой подарок можно анонимно забронировать в один клик прямо на сайте — чтобы подарки не повторялись!',
+      'Собрал здесь идеи подарков, которые искренне порадуют. Листайте вниз и бронируйте понравившийся подарок анонимно в один клик — чтобы подарки не повторялись!',
     contactNote:
-      'Нажмите «Забронировать» на карточке — для остальных подарок станет занятым, а кто именно его выбрал, останется сюрпризом ✨',
+      'Нажмите «Я подарю» на карточке — подарок отметится как занятый, а кто именно его выбрал, останется сюрпризом ✨',
     currency: '₽',
     eventLabel: 'Ближайший повод',
     eventDate: '',
@@ -84,8 +82,10 @@ const state = {
   editingId: null,
   selectedOccasionsInForm: [],
   activeModal: null,
-  activeGiftModalId: null,
+  activeSlideIndex: 0,
   lastParsedUrl: '',
+  currentImageIsCutout: false,
+  slideObserver: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -130,27 +130,30 @@ function formatPrice(price, currency) {
   return `${formatted} ${currency || state.data.profile.currency || '₽'}`;
 }
 
-function pluralizeDays(n) {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${n} день`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} дня`;
-  return `${n} дней`;
-}
-
 function getWishAvailability(wish) {
   const isGifted = wish.status === 'gifted';
   const isOwnerReserved = wish.status === 'reserved';
   const isAnonReserved = state.reservedIds.has(wish.id);
   const isReservedByMe = isAnonReserved && Boolean(getMyReserveToken(wish.id));
   const isTaken = isGifted || isOwnerReserved || isAnonReserved;
-  return {
-    isGifted,
-    isOwnerReserved,
-    isAnonReserved,
-    isReservedByMe,
-    isTaken,
-  };
+  return { isGifted, isOwnerReserved, isAnonReserved, isReservedByMe, isTaken };
+}
+
+function isCutoutImage(wish) {
+  if (wish?.isCutout === true) return true;
+  const img = String(wish?.image || '');
+  if (/^data:image\/(webp|png);base64,/i.test(img)) return true;
+  if (/\.png(\?|$)/i.test(img)) return true;
+  return false;
+}
+
+function getWatermarkPair(wish) {
+  if (wish?.watermark && String(wish.watermark).trim()) {
+    const parts = String(wish.watermark).trim().split(/\s+/);
+    if (parts.length >= 2) return [parts[0].toUpperCase(), parts.slice(1).join(' ').toUpperCase()];
+    return [parts[0].toUpperCase(), (wish.store || 'GIFT').toUpperCase()];
+  }
+  return buildSpatialWatermark(wish?.title || '', wish?.store || '');
 }
 
 function showToast(message) {
@@ -165,12 +168,12 @@ function showToast(message) {
 
 function launchConfetti() {
   const layer = $('confettiLayer');
-  const colors = ['#d9623e', '#e59934', '#2c6b57', '#b84863', '#f4c668'];
-  for (let i = 0; i < 24; i += 1) {
+  const colors = ['#ef5b36', '#f0b24f', '#42b883', '#ffffff', '#ff8b6b'];
+  for (let i = 0; i < 28; i += 1) {
     const piece = document.createElement('span');
     piece.className = 'confetti-piece';
-    piece.style.left = `${10 + Math.random() * 80}%`;
-    piece.style.top = `${Math.random() * 25}%`;
+    piece.style.left = `${8 + Math.random() * 84}%`;
+    piece.style.top = `${Math.random() * 24}%`;
     piece.style.background = colors[i % colors.length];
     piece.style.animationDelay = `${Math.random() * 0.25}s`;
     layer.appendChild(piece);
@@ -260,7 +263,7 @@ async function loadInitialData() {
       state.data = mergeDataWithDefaults(json);
     }
   } catch {
-    // Keep defaults if offline or missing file
+    // Keep defaults
   }
 
   if (state.token) {
@@ -293,101 +296,12 @@ function attachMediaFallbackHandlers(container) {
           return;
         }
       }
-      const storeName = img.dataset.store || 'Подарок';
       const placeholder = document.createElement('div');
-      placeholder.className = 'media-placeholder';
-      placeholder.innerHTML = `<span class="media-placeholder-emoji">🎁</span><span class="media-placeholder-store">${escapeHtml(
-        storeName
-      )}</span>`;
+      placeholder.className = 'preview-empty-hint';
+      placeholder.textContent = `🎁 ${img.dataset.store || 'Подарок'}`;
       img.replaceWith(placeholder);
     });
   });
-}
-
-function renderHero() {
-  const { profile, wishes } = state.data;
-  const fullTitle = profile.ownerName
-    ? `${profile.title} — ${profile.ownerName}`
-    : profile.title || 'Мой Вишлист';
-
-  document.title = fullTitle;
-  $('topbarBrand').textContent = profile.ownerName ? `Вишлист · ${profile.ownerName}` : profile.title || 'Вишлист';
-  $('heroTitle').textContent = fullTitle;
-  $('heroSubtitle').textContent = profile.subtitle || DEFAULT_DATA.profile.subtitle;
-  $('heroContactNote').textContent = profile.contactNote || DEFAULT_DATA.profile.contactNote;
-
-  const countdownEl = $('countdownPill');
-  if (profile.eventDate) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const target = new Date(`${profile.eventDate}T00:00:00`);
-    const diffDays = Math.round((target - today) / (1000 * 60 * 60 * 24));
-    const eventName = profile.eventLabel || 'Событие';
-    if (!Number.isNaN(diffDays)) {
-      if (diffDays === 0) {
-        countdownEl.textContent = `🎉 ${eventName}: уже сегодня!`;
-        countdownEl.classList.remove('hidden');
-      } else if (diffDays === 1) {
-        countdownEl.textContent = `✨ ${eventName}: уже завтра!`;
-        countdownEl.classList.remove('hidden');
-      } else if (diffDays > 1) {
-        countdownEl.textContent = `🗓️ ${eventName}: через ${pluralizeDays(diffDays)}`;
-        countdownEl.classList.remove('hidden');
-      } else {
-        countdownEl.classList.add('hidden');
-      }
-    } else {
-      countdownEl.classList.add('hidden');
-    }
-  } else {
-    countdownEl.classList.add('hidden');
-  }
-
-  const total = wishes.length;
-  const free = wishes.filter((w) => !getWishAvailability(w).isTaken).length;
-  const taken = total - free;
-  $('statTotal').textContent = String(total);
-  $('statFree').textContent = String(free);
-  $('statGifted').textContent = String(taken);
-
-  $('draftBanner').classList.toggle('hidden', state.mode !== 'draft');
-  const adminBtn = $('openAdminBtn');
-  const adminLabel = $('adminBtnLabel');
-  if (state.mode === 'github') {
-    adminBtn.classList.add('is-connected');
-    adminLabel.textContent = 'Редактор';
-  } else if (state.mode === 'draft') {
-    adminBtn.classList.remove('is-connected');
-    adminLabel.textContent = 'Черновик';
-  } else {
-    adminBtn.classList.remove('is-connected');
-    adminLabel.textContent = 'Управление';
-  }
-}
-
-function renderOccasionFilters() {
-  const row = $('occasionsFilterRow');
-  const occasionsFromWishes = new Set();
-  for (const w of state.data.wishes) {
-    for (const occ of w.occasions || []) {
-      occasionsFromWishes.add(occ);
-    }
-  }
-  const allOccasions = Array.from(new Set([...(state.data.profile.occasions || []), ...occasionsFromWishes]));
-
-  const pills = [
-    `<button type="button" class="occasion-pill ${
-      state.filters.occasion === 'all' ? 'active' : ''
-    }" data-occasion="all">✨ Все поводы</button>`,
-    ...allOccasions.map(
-      (occ) =>
-        `<button type="button" class="occasion-pill ${
-          state.filters.occasion === occ ? 'active' : ''
-        }" data-occasion="${escapeHtml(occ)}">${getOccasionIcon(occ)} ${escapeHtml(occ)}</button>`
-    ),
-  ];
-
-  row.innerHTML = pills.join('');
 }
 
 function getFilteredWishes() {
@@ -419,7 +333,7 @@ function getFilteredWishes() {
 
   if (q) {
     list = list.filter((w) => {
-      const hay = `${w.title || ''} ${w.note || ''} ${w.store || ''}`.toLowerCase();
+      const hay = `${w.title || ''} ${w.note || ''} ${w.description || ''} ${w.store || ''}`.toLowerCase();
       return hay.includes(q);
     });
   }
@@ -441,124 +355,418 @@ function getFilteredWishes() {
   return list;
 }
 
-function renderWishesGrid() {
-  const grid = $('wishesGrid');
-  const empty = $('emptyState');
+function renderTopbar() {
+  const { profile, wishes } = state.data;
+  const fullTitle = profile.ownerName
+    ? `${profile.title} — ${profile.ownerName}`
+    : profile.title || 'Вишлист Даниила';
+
+  document.title = fullTitle;
+  $('topbarBrand').textContent = fullTitle;
+  $('overviewCountLabel').textContent = `Список (${wishes.length})`;
+
+  $('draftBanner').classList.toggle('hidden', state.mode !== 'draft');
+  const adminBtn = $('openAdminBtn');
+  const adminLabel = $('adminBtnLabel');
+  if (state.mode === 'github') {
+    adminBtn.classList.add('is-connected');
+    adminLabel.textContent = 'Редактор';
+  } else if (state.mode === 'draft') {
+    adminBtn.classList.remove('is-connected');
+    adminLabel.textContent = 'Черновик';
+  } else {
+    adminBtn.classList.remove('is-connected');
+    adminLabel.textContent = 'Управление';
+  }
+
+  const row = $('occasionsFilterRow');
+  const occSet = new Set();
+  for (const w of wishes) {
+    for (const o of w.occasions || []) occSet.add(o);
+  }
+  if (occSet.size === 0) {
+    for (const o of (profile.occasions || []).slice(0, 3)) occSet.add(o);
+  }
+  const list = Array.from(occSet).slice(0, 4);
+  row.innerHTML = [
+    `<button type="button" class="occasion-pill ${
+      state.filters.occasion === 'all' ? 'active' : ''
+    }" data-occasion="all">Все</button>`,
+    ...list.map(
+      (o) =>
+        `<button type="button" class="occasion-pill ${
+          state.filters.occasion === o ? 'active' : ''
+        }" data-occasion="${escapeHtml(o)}">${getOccasionIcon(o)} ${escapeHtml(o)}</button>`
+    ),
+  ].join('');
+}
+
+function renderWelcomeSlide(isFilteredEmpty = false) {
+  const { profile } = state.data;
+  const fullTitle = profile.ownerName
+    ? `${profile.title} — ${profile.ownerName}`
+    : profile.title || 'Вишлист Даниила';
+
+  const btnText = isFilteredEmpty ? 'СБРОСИТЬ ФИЛЬТРЫ' : '✨ ДОБАВИТЬ ПЕРВЫЙ ПОДАРОК';
+  const btnAction = isFilteredEmpty ? 'reset-filters' : 'open-admin';
+
+  return `
+    <section class="spatial-slide is-visible" data-slide-index="0">
+      <div class="slide-stage-grid">
+        <article class="glass-product-card">
+          <div class="card-top-bar">
+            <span class="card-priority-pill">✨ Пространственный вишлист</span>
+            <div class="card-top-icons">
+              <button type="button" class="circle-icon-btn" data-hero-confetti="1" title="Праздничное конфетти">🎉</button>
+            </div>
+          </div>
+
+          <h1 class="glass-title">${escapeHtml(fullTitle)}</h1>
+          <p class="glass-price no-price">${
+            isFilteredEmpty ? 'По текущим фильтрам ничего не нашлось' : 'Пока нет добавленных подарков'
+          }</p>
+          <p class="glass-desc">${escapeHtml(
+            isFilteredEmpty
+              ? 'Попробуйте выбрать другой повод или очистить поиск.'
+              : profile.subtitle || DEFAULT_DATA.profile.subtitle
+          )}</p>
+
+          <div class="glass-specs-matrix">
+            ${(profile.occasions || [])
+              .slice(0, 6)
+              .map(
+                (occ, idx) =>
+                  `<span class="glass-chip ${idx === 0 ? 'is-highlighted' : ''}">${getOccasionIcon(
+                    occ
+                  )} ${escapeHtml(occ)}</span>`
+              )
+              .join('')}
+          </div>
+
+          <button type="button" class="cta-pill-dark" data-welcome-action="${btnAction}">
+            ${btnText}
+          </button>
+        </article>
+
+        <div class="spatial-product-stage">
+          <div class="spatial-watermark" aria-hidden="true">
+            <span class="wm-outline">WISH</span>
+            <span class="wm-solid">LIST</span>
+          </div>
+
+          <button type="button" class="hero-gift-stage-btn" id="heroGiftBtn" title="Нажмите для конфетти!" aria-label="Анимированная коробка подарка">
+            <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="boxGrad" x1="20" y1="45" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#EB7B55"/>
+                  <stop offset="1" stop-color="#C94F2D"/>
+                </linearGradient>
+                <linearGradient id="ribbonGrad" x1="50" y1="20" x2="72" y2="108" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#F8C86A"/>
+                  <stop offset="1" stop-color="#E59934"/>
+                </linearGradient>
+              </defs>
+              <g class="gift-peek-glow">
+                <circle cx="60" cy="46" r="18" fill="rgba(255, 207, 94, 0.52)"/>
+                <path d="M60 30L63.8 39.5L73.5 40.3L66 46.8L68.4 56.5L60 51.2L51.6 56.5L54 46.8L46.5 40.3L56.2 39.5L60 30Z" fill="#FFE082"/>
+              </g>
+              <rect x="24" y="49" width="72" height="54" rx="12" fill="url(#boxGrad)"/>
+              <rect x="53" y="49" width="14" height="54" fill="url(#ribbonGrad)"/>
+              <g class="gift-lid">
+                <rect x="19" y="34" width="82" height="19" rx="7" fill="#E06741"/>
+                <rect x="53" y="34" width="14" height="19" fill="url(#ribbonGrad)"/>
+                <path d="M59 35C49 20 34 20 33 28C32 35 47 36 59 35Z" fill="#F5B851"/>
+                <path d="M61 35C71 20 86 20 87 28C88 35 73 36 61 35Z" fill="#F5B851"/>
+                <circle cx="60" cy="34" r="5.5" fill="#FCE09B"/>
+              </g>
+            </svg>
+          </button>
+
+          <div class="table-halo-ring"></div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderSpatialFeed() {
+  const feed = $('spatialFeed');
+  const rail = $('verticalSlideRail');
+  const dotsEl = $('railDots');
   const filtered = getFilteredWishes();
+  const isEditor = state.mode === 'github' || state.mode === 'draft';
 
   if (state.data.wishes.length === 0) {
-    grid.innerHTML = '';
-    empty.classList.remove('hidden');
-    $('emptyTitle').textContent = 'Список пока пустой';
-    $('emptyDesc').textContent =
-      'Нажмите кнопку ниже и вставьте ссылку на любой товар — название, фото и цена определятся автоматически!';
-    $('emptyActionBtn').textContent = '✨ Добавить первый подарок';
-    $('emptyActionBtn').dataset.action = 'open-admin';
+    feed.innerHTML = renderWelcomeSlide(false);
+    rail.classList.add('hidden');
+    bindSlideDynamicEvents(feed);
     return;
   }
 
   if (filtered.length === 0) {
-    grid.innerHTML = '';
-    empty.classList.remove('hidden');
-    $('emptyTitle').textContent = 'Ничего не нашлось';
-    $('emptyDesc').textContent = 'Попробуйте выбрать другой повод, бюджет или очистить поиск.';
-    $('emptyActionBtn').textContent = 'Сбросить фильтры';
-    $('emptyActionBtn').dataset.action = 'reset-filters';
+    feed.innerHTML = renderWelcomeSlide(true);
+    rail.classList.add('hidden');
+    bindSlideDynamicEvents(feed);
     return;
   }
 
-  empty.classList.add('hidden');
-
-  const isEditor = state.mode === 'github' || state.mode === 'draft';
-
-  grid.innerHTML = filtered
+  feed.innerHTML = filtered
     .map((wish, idx) => {
-      const stagger = Math.min(idx, 12);
       const avail = getWishAvailability(wish);
       const priority = PRIORITY_META[wish.priority || 'medium'] || PRIORITY_META.medium;
       const priceStr = formatPrice(wish.price, wish.currency);
       const safeImage = normalizeImagePath(wish.image);
       const safeLink = isSafeHttpUrl(wish.url) ? wish.url : '';
       const storeLabel = wish.store || (safeLink ? detectStoreInfo(safeLink).name : 'Подарок');
+      const [wmTop, wmBottom] = getWatermarkPair(wish);
+      const cutout = isCutoutImage(wish);
 
-      const mediaHtml = safeImage
-        ? `<img src="${escapeHtml(safeImage)}" data-media-src="${escapeHtml(
-            safeImage
-          )}" data-store="${escapeHtml(storeLabel)}" alt="${escapeHtml(
-            wish.title
-          )}" loading="lazy" referrerpolicy="no-referrer" />`
-        : `<div class="media-placeholder">
-             <span class="media-placeholder-emoji">🎁</span>
-             <span class="media-placeholder-store">${escapeHtml(storeLabel)}</span>
-           </div>`;
-
-      const occasionsHtml = (wish.occasions || [])
-        .slice(0, 3)
-        .map((occ) => `<span class="wish-tag">${getOccasionIcon(occ)} ${escapeHtml(occ)}</span>`)
-        .join('');
-
-      let ribbonText = '';
-      if (avail.isGifted) ribbonText = '🎁 Уже подарили';
-      else if (avail.isReservedByMe) ribbonText = '✅ Вы забронировали';
-      else if (avail.isTaken) ribbonText = '🎀 Забронировано';
-
-      let primaryActionHtml = '';
-      if (!avail.isTaken) {
-        primaryActionHtml = `<button type="button" class="btn btn-sm btn-primary" data-reserve-wish="${escapeHtml(
-          wish.id
-        )}">🎁 Я подарю</button>`;
-      } else if (avail.isReservedByMe) {
-        primaryActionHtml = `<button type="button" class="btn btn-sm btn-secondary" data-unreserve-wish="${escapeHtml(
-          wish.id
-        )}">Отменить</button>`;
-      } else {
-        primaryActionHtml = `<button type="button" class="btn btn-sm btn-secondary" data-open-gift="${escapeHtml(
-          wish.id
-        )}">Подробнее</button>`;
+      const specs = [];
+      if (storeLabel) specs.push({ label: storeLabel, active: true });
+      for (const occ of wish.occasions || []) {
+        specs.push({ label: `${getOccasionIcon(occ)} ${occ}`, active: false });
+      }
+      if (Array.isArray(wish.specs)) {
+        for (const sp of wish.specs) {
+          specs.push({ label: sp, active: false });
+        }
       }
 
+      let statusChip = '<span class="glass-chip">🟢 Свободно</span>';
+      let ctaHtml = `<button type="button" class="cta-pill-dark" data-reserve-wish="${escapeHtml(
+        wish.id
+      )}">🎁 Я ПОДАРЮ · ЗАБРОНИРОВАТЬ</button>`;
+      let takenBadgeHtml = '';
+
+      if (avail.isGifted) {
+        statusChip = '<span class="glass-chip is-taken">🎁 Уже подарили</span>';
+        ctaHtml =
+          '<button type="button" class="cta-pill-dark is-taken" disabled>🎁 УЖЕ ПОДАРЕНО</button>';
+        takenBadgeHtml = '<div class="taken-floating-badge">🎁 Уже подарили</div>';
+      } else if (avail.isReservedByMe) {
+        statusChip = '<span class="glass-chip is-mine">✅ Ваша бронь</span>';
+        ctaHtml = `<button type="button" class="cta-pill-dark is-mine" data-unreserve-wish="${escapeHtml(
+          wish.id
+        )}">✅ ВЫ ЗАБРОНИРОВАЛИ · ОТМЕНИТЬ</button>`;
+        takenBadgeHtml = '<div class="taken-floating-badge">✅ Вы забронировали</div>';
+      } else if (avail.isTaken) {
+        statusChip = '<span class="glass-chip is-taken">🎀 Забронировано</span>';
+        ctaHtml =
+          '<button type="button" class="cta-pill-dark is-taken" disabled>🎀 ЗАБРОНИРОВАНО</button>';
+        takenBadgeHtml = '<div class="taken-floating-badge">🎀 Забронировано</div>';
+      }
+
+      const productMediaHtml = safeImage
+        ? `<div class="floating-product-wrap ${cutout ? 'is-cutout' : 'is-framed'}">
+             <img class="floating-product-img" src="${escapeHtml(safeImage)}" data-media-src="${escapeHtml(
+               safeImage
+             )}" data-store="${escapeHtml(storeLabel)}" alt="${escapeHtml(
+               wish.title
+             )}" loading="lazy" referrerpolicy="no-referrer" />
+           </div>`
+        : `<button type="button" class="hero-gift-stage-btn" data-hero-confetti="1" title="Подарок">
+             <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+               <rect x="24" y="49" width="72" height="54" rx="12" fill="#E06741"/>
+               <rect x="53" y="49" width="14" height="54" fill="#F5B851"/>
+               <g class="gift-lid">
+                 <rect x="19" y="34" width="82" height="19" rx="7" fill="#EB7B55"/>
+                 <rect x="53" y="34" width="14" height="19" fill="#F8C86A"/>
+               </g>
+             </svg>
+           </button>`;
+
       return `
-        <article class="wish-card ${avail.isTaken ? 'is-taken' : ''}" style="--stagger:${stagger}" data-wish-id="${escapeHtml(wish.id)}">
-          <div class="wish-media wish-media-clickable" data-open-gift="${escapeHtml(wish.id)}">
-            ${mediaHtml}
-            <div class="card-badges-top">
-              <span class="priority-badge ${priority.cls}">${priority.label}</span>
+        <section class="spatial-slide ${idx === 0 ? 'is-visible' : ''} ${
+          avail.isTaken ? 'is-taken' : ''
+        }" data-slide-index="${idx}" data-wish-id="${escapeHtml(wish.id)}">
+          <div class="slide-stage-grid">
+            <article class="glass-product-card">
+              <div class="card-top-bar">
+                <span class="card-priority-pill ${priority.cls}">${priority.label}</span>
+                <div class="card-top-icons">
+                  ${
+                    isEditor
+                      ? `<button type="button" class="circle-icon-btn" data-edit-wish="${escapeHtml(
+                          wish.id
+                        )}" title="Редактировать">✏️</button>`
+                      : ''
+                  }
+                  ${
+                    safeLink
+                      ? `<a href="${escapeHtml(
+                          safeLink
+                        )}" target="_blank" rel="noopener noreferrer" class="circle-icon-btn" title="Открыть в магазине">↗</a>`
+                      : ''
+                  }
+                </div>
+              </div>
+
+              <h1 class="glass-title">${escapeHtml(wish.title)}</h1>
+              <p class="glass-price ${priceStr ? '' : 'no-price'}">${
+                priceStr ? escapeHtml(priceStr) : 'Цена указана в магазине'
+              }</p>
+
               ${
-                isEditor
-                  ? `<button type="button" class="admin-quick-edit" data-edit-wish="${escapeHtml(
-                      wish.id
-                    )}" title="Редактировать">✏️ Изменить</button>`
+                wish.note || wish.description
+                  ? `<p class="glass-desc">${escapeHtml(wish.note || wish.description)}</p>`
+                  : `<p class="glass-desc">Идея из моего личного вишлиста. Можно анонимно забронировать в один клик, чтобы подарок не повторился.</p>`
+              }
+
+              <div class="glass-specs-matrix">
+                ${specs
+                  .map(
+                    (s) =>
+                      `<span class="glass-chip ${s.active ? 'is-highlighted' : ''}">${escapeHtml(
+                        s.label
+                      )}</span>`
+                  )
+                  .join('')}
+                ${statusChip}
+              </div>
+
+              ${ctaHtml}
+
+              ${
+                safeLink
+                  ? `<a href="${escapeHtml(
+                      safeLink
+                    )}" target="_blank" rel="noopener noreferrer" class="card-secondary-link">Открыть товар на ${escapeHtml(
+                      storeLabel
+                    )} ↗</a>`
                   : ''
               }
-            </div>
-            ${safeLink || wish.store ? `<span class="store-badge">${escapeHtml(storeLabel)}</span>` : ''}
-            ${avail.isTaken ? `<div class="taken-ribbon"><span>${ribbonText}</span></div>` : ''}
-          </div>
+            </article>
 
-          <div class="wish-body">
-            ${occasionsHtml ? `<div class="wish-occasions">${occasionsHtml}</div>` : ''}
-            <h3 class="wish-title wish-media-clickable" data-open-gift="${escapeHtml(wish.id)}">${escapeHtml(
-              wish.title
-            )}</h3>
-            ${wish.note ? `<p class="wish-note">${escapeHtml(wish.note)}</p>` : ''}
-
-            <div class="wish-footer">
-              <span class="wish-price ${priceStr ? '' : 'no-price'}">
-                ${priceStr ? escapeHtml(priceStr) : 'Цена не указана'}
-              </span>
-              <div class="wish-actions">
-                ${
-                  safeLink
-                    ? `<a href="${escapeHtml(
-                        safeLink
-                      )}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" title="Открыть в магазине">↗</a>`
-                    : ''
-                }
-                ${primaryActionHtml}
+            <div class="spatial-product-stage">
+              <div class="spatial-watermark" aria-hidden="true">
+                <span class="wm-outline">${escapeHtml(wmTop)}</span>
+                <span class="wm-solid">${escapeHtml(wmBottom)}</span>
               </div>
+
+              ${productMediaHtml}
+              ${takenBadgeHtml}
+              <div class="table-halo-ring"></div>
             </div>
           </div>
-        </article>
+
+          ${
+            idx === 0 && filtered.length > 1
+              ? '<div class="scroll-cue">Листайте вниз ↓ или используйте панель справа</div>'
+              : ''
+          }
+        </section>
+      `;
+    })
+    .join('');
+
+  // Render vertical dot rail
+  if (filtered.length > 1) {
+    rail.classList.remove('hidden');
+    dotsEl.innerHTML = filtered
+      .map((wish, idx) => {
+        const avail = getWishAvailability(wish);
+        return `<button type="button" class="rail-dot ${idx === 0 ? 'active' : ''} ${
+          avail.isTaken ? 'is-taken' : ''
+        }" data-jump-slide="${idx}" title="${escapeHtml(wish.title)}" aria-label="${escapeHtml(
+          wish.title
+        )}"></button>`;
+      })
+      .join('');
+  } else {
+    rail.classList.add('hidden');
+  }
+
+  attachMediaFallbackHandlers(feed);
+  bindSlideDynamicEvents(feed);
+  setupSlideObserver();
+}
+
+function bindSlideDynamicEvents(container) {
+  const heroBtn = container.querySelector('#heroGiftBtn');
+  if (heroBtn) {
+    heroBtn.addEventListener('click', () => {
+      heroBtn.classList.add('is-popped');
+      launchConfetti();
+      setTimeout(() => heroBtn.classList.remove('is-popped'), 750);
+    });
+  }
+
+  container.querySelectorAll('[data-hero-confetti]').forEach((btn) => {
+    btn.addEventListener('click', launchConfetti);
+  });
+}
+
+function setupSlideObserver() {
+  if (state.slideObserver) {
+    state.slideObserver.disconnect();
+  }
+  const feed = $('spatialFeed');
+  const slides = Array.from(feed.querySelectorAll('.spatial-slide'));
+  if (slides.length === 0) return;
+
+  state.slideObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
+          const idx = Number(entry.target.dataset.slideIndex || 0);
+          state.activeSlideIndex = idx;
+          entry.target.classList.add('is-visible');
+          document.querySelectorAll('.rail-dot').forEach((dot, dIdx) => {
+            dot.classList.toggle('active', dIdx === idx);
+          });
+        }
+      }
+    },
+    { root: feed, threshold: [0.45, 0.7] }
+  );
+
+  slides.forEach((s) => state.slideObserver.observe(s));
+}
+
+function scrollToSlide(index) {
+  const feed = $('spatialFeed');
+  const slides = feed.querySelectorAll('.spatial-slide');
+  if (slides.length === 0) return;
+  const clamped = Math.max(0, Math.min(slides.length - 1, index));
+  slides[clamped]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderOverviewModal() {
+  const filtered = getFilteredWishes();
+  const total = state.data.wishes.length;
+  const free = state.data.wishes.filter((w) => !getWishAvailability(w).isTaken).length;
+  $('overviewStatsLine').textContent = `${total} идей · ${free} свободно`;
+
+  const grid = $('overviewGrid');
+  if (filtered.length === 0) {
+    grid.innerHTML = '<p class="muted-text">Ничего не найдено по фильтрам.</p>';
+    return;
+  }
+
+  grid.innerHTML = filtered
+    .map((wish, idx) => {
+      const avail = getWishAvailability(wish);
+      const priceStr = formatPrice(wish.price, wish.currency) || 'Без цены';
+      const safeImage = normalizeImagePath(wish.image);
+      return `
+        <button type="button" class="overview-card" data-jump-slide="${idx}">
+          <div class="overview-card-media">
+            ${
+              safeImage
+                ? `<img src="${escapeHtml(safeImage)}" data-media-src="${escapeHtml(
+                    safeImage
+                  )}" data-store="${escapeHtml(wish.store || 'Подарок')}" alt="" referrerpolicy="no-referrer" />`
+                : '<span style="font-size:2.4rem">🎁</span>'
+            }
+          </div>
+          <div class="overview-card-body">
+            <div class="overview-card-title">${escapeHtml(wish.title)}</div>
+            <div class="overview-card-meta">
+              <span>${escapeHtml(priceStr)}</span>
+              <span>${avail.isGifted ? '🎁 Подарено' : avail.isTaken ? '🎀 Занято' : '🟢 Свободно'}</span>
+            </div>
+          </div>
+        </button>
       `;
     })
     .join('');
@@ -572,7 +780,7 @@ function renderAdminList() {
 
   if (state.data.wishes.length === 0) {
     listEl.innerHTML =
-      '<p class="muted-text">Здесь появятся ваши подарки. Вставьте первую ссылку в форму выше!</p>';
+      '<p class="muted-text">Здесь появятся ваши подарки. Вставьте первую ссылку выше!</p>';
     return;
   }
 
@@ -580,10 +788,11 @@ function renderAdminList() {
     .map((wish, idx) => {
       const priceStr = formatPrice(wish.price, wish.currency) || 'без цены';
       const avail = getWishAvailability(wish);
-      let statusLabel = STATUS_META[wish.status || 'available']?.label || 'Свободно';
-      if (avail.isAnonReserved && !avail.isGifted) {
-        statusLabel = 'Забронировано гостем';
-      }
+      const statusLabel = avail.isGifted
+        ? 'Подарено'
+        : avail.isTaken
+          ? 'Забронировано'
+          : 'Свободно';
       const safeImage = normalizeImagePath(wish.image);
       const thumbHtml = safeImage
         ? `<img class="admin-wish-thumb" src="${escapeHtml(safeImage)}" data-media-src="${escapeHtml(
@@ -605,10 +814,10 @@ function renderAdminList() {
           <div class="admin-wish-actions">
             <button type="button" class="btn btn-sm btn-ghost" data-move-wish="${escapeHtml(
               wish.id
-            )}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Поднять выше">↑</button>
+            )}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
             <button type="button" class="btn btn-sm btn-ghost" data-move-wish="${escapeHtml(
               wish.id
-            )}" data-dir="1" ${idx === state.data.wishes.length - 1 ? 'disabled' : ''} title="Опустить ниже">↓</button>
+            )}" data-dir="1" ${idx === state.data.wishes.length - 1 ? 'disabled' : ''}>↓</button>
             <button type="button" class="btn btn-sm btn-secondary" data-toggle-status="${escapeHtml(
               wish.id
             )}">${wish.status === 'gifted' ? 'Свободно' : '🎁 Подарено'}</button>
@@ -617,7 +826,7 @@ function renderAdminList() {
             )}">✏️</button>
             <button type="button" class="btn btn-sm btn-danger" data-delete-wish="${escapeHtml(
               wish.id
-            )}" title="Удалить">🗑️</button>
+            )}">🗑️</button>
           </div>
         </div>
       `;
@@ -664,7 +873,7 @@ function fillSettingsForm() {
     badge.textContent = '🟢 Свой Webhook (общее для всех)';
     badge.className = 'mode-badge is-shared';
   } else {
-    badge.textContent = '🟡 Локальный режим (только этот браузер)';
+    badge.textContent = '🟡 Локальный режим';
     badge.className = 'mode-badge';
   }
 }
@@ -677,12 +886,11 @@ function renderAdminChrome() {
   $('syncGithubBtn').classList.toggle('hidden', state.mode !== 'github');
 
   if (state.mode === 'github') {
-    $('adminConnectionBadge').textContent = `🟢 Подключено к GitHub: ${state.repoConfig.owner}/${state.repoConfig.repo} (${state.repoConfig.branch})`;
+    $('adminConnectionBadge').textContent = `🟢 Подключено: ${state.repoConfig.owner}/${state.repoConfig.repo} (${state.repoConfig.branch})`;
   } else if (state.mode === 'draft') {
-    $('adminConnectionBadge').textContent =
-      '🟡 Локальный черновик (сохраняется только в этом браузере)';
+    $('adminConnectionBadge').textContent = '🟡 Локальный черновик (сохраняется в этом браузере)';
   } else {
-    $('adminConnectionBadge').textContent = 'Войдите с помощью токена GitHub или откройте черновик';
+    $('adminConnectionBadge').textContent = 'Войдите с GitHub-токеном или откройте черновик';
   }
 
   $('ghOwnerInput').value = state.repoConfig.owner || '';
@@ -691,33 +899,23 @@ function renderAdminChrome() {
 }
 
 function renderAll() {
-  renderHero();
-  renderOccasionFilters();
-  renderWishesGrid();
+  renderTopbar();
+  renderSpatialFeed();
+  renderOverviewModal();
   renderAdminChrome();
   renderOccasionSelectorInForm();
   renderAdminList();
   fillSettingsForm();
-  if (state.activeModal === 'giftModal' && state.activeGiftModalId) {
-    populateGiftModal(state.activeGiftModalId);
-  }
 }
 
 function openModal(modalId) {
-  const el = $(modalId);
-  el.classList.remove('hidden');
+  $(modalId).classList.remove('hidden');
   state.activeModal = modalId;
-  document.body.style.overflow = 'hidden';
 }
 
 function closeModal(modalId) {
-  const el = $(modalId);
-  el.classList.add('hidden');
-  if (state.activeModal === modalId) {
-    state.activeModal = null;
-    if (modalId === 'giftModal') state.activeGiftModalId = null;
-  }
-  document.body.style.overflow = '';
+  $(modalId).classList.add('hidden');
+  if (state.activeModal === modalId) state.activeModal = null;
 }
 
 async function handleReserveAction(wishId) {
@@ -730,12 +928,14 @@ async function handleReserveAction(wishId) {
       await refreshReservations();
       renderAll();
     }
-    showToast(res.error || 'Не удалось забронировать подарок');
+    showToast(res.error || 'Не удалось забронировать');
     return;
   }
 
   state.reservedIds.add(wishId);
+  const keepIdx = state.activeSlideIndex;
   renderAll();
+  scrollToSlide(keepIdx);
   launchConfetti();
   showToast(`Вы анонимно забронировали «${wish.title}» 🎁`);
 }
@@ -748,142 +948,52 @@ async function handleUnreserveAction(wishId) {
   }
 
   state.reservedIds.delete(wishId);
+  const keepIdx = state.activeSlideIndex;
   renderAll();
+  scrollToSlide(keepIdx);
   showToast('Бронь снята — подарок снова свободен ✨');
 }
 
-function populateGiftModal(wishId) {
-  const wish = state.data.wishes.find((w) => w.id === wishId);
-  if (!wish) return;
-  state.activeGiftModalId = wishId;
-
-  const avail = getWishAvailability(wish);
-  const safeImage = normalizeImagePath(wish.image);
-  const safeLink = isSafeHttpUrl(wish.url) ? wish.url : '';
-  const storeLabel = wish.store || (safeLink ? detectStoreInfo(safeLink).name : 'Подарок');
-  const priceStr = formatPrice(wish.price, wish.currency) || 'Цена не указана';
-
-  const mediaEl = $('giftModalMedia');
-  if (safeImage) {
-    mediaEl.innerHTML = `<img src="${escapeHtml(safeImage)}" data-media-src="${escapeHtml(
-      safeImage
-    )}" data-store="${escapeHtml(storeLabel)}" alt="${escapeHtml(
-      wish.title
-    )}" referrerpolicy="no-referrer" />`;
-    attachMediaFallbackHandlers(mediaEl);
-  } else {
-    mediaEl.innerHTML = `<div class="media-placeholder">
-      <span class="media-placeholder-emoji">🎁</span>
-      <span class="media-placeholder-store">${escapeHtml(storeLabel)}</span>
-    </div>`;
-  }
-
-  const priority = PRIORITY_META[wish.priority || 'medium'] || PRIORITY_META.medium;
-  const badges = [`<span class="priority-badge ${priority.cls}">${priority.label}</span>`];
-  if (avail.isGifted) badges.push('<span class="wish-tag">🎁 Уже подарили</span>');
-  else if (avail.isReservedByMe) badges.push('<span class="wish-tag">✅ Вы забронировали</span>');
-  else if (avail.isTaken) badges.push('<span class="wish-tag">🎀 Забронировано</span>');
-
-  for (const occ of wish.occasions || []) {
-    badges.push(`<span class="wish-tag">${getOccasionIcon(occ)} ${escapeHtml(occ)}</span>`);
-  }
-  $('giftModalBadges').innerHTML = badges.join('');
-
-  $('giftModalTitle').textContent = wish.title;
-  $('giftModalPrice').textContent = priceStr;
-  $('giftModalStore').textContent = storeLabel ? `· ${storeLabel}` : '';
-
-  const noteEl = $('giftModalNote');
-  if (wish.note) {
-    noteEl.textContent = `💬 Пожелание: ${wish.note}`;
-    noteEl.classList.remove('hidden');
-  } else {
-    noteEl.classList.add('hidden');
-  }
-
-  const descEl = $('giftModalDesc');
-  if (wish.description) {
-    descEl.textContent = wish.description;
-    descEl.classList.remove('hidden');
-  } else {
-    descEl.classList.add('hidden');
-  }
-
-  const statusBadge = $('giftReserveStatusBadge');
-  const reserveBtn = $('modalReserveBtn');
-  const unreserveBtn = $('modalUnreserveBtn');
-
-  if (!avail.isTaken) {
-    statusBadge.classList.add('hidden');
-    reserveBtn.classList.remove('hidden');
-    unreserveBtn.classList.add('hidden');
-    $('giftReserveHint').textContent =
-      'Отметьте подарок в один клик — другие гости увидят, что он уже занят, а автор списка не узнает, кто именно его подарит.';
-  } else if (avail.isReservedByMe) {
-    statusBadge.textContent = '✅ Вы анонимно забронировали этот подарок';
-    statusBadge.className = 'reserve-status-pill is-mine';
-    reserveBtn.classList.add('hidden');
-    unreserveBtn.classList.remove('hidden');
-    $('giftReserveHint').textContent =
-      'Бронь закреплена за вашим браузером. Если планы поменялись, её можно отменить в любой момент.';
-  } else {
-    statusBadge.textContent = avail.isGifted
-      ? '🎁 Этот подарок уже подарили'
-      : '🎀 Кто-то уже забронировал этот подарок';
-    statusBadge.className = 'reserve-status-pill is-taken';
-    reserveBtn.classList.add('hidden');
-    unreserveBtn.classList.add('hidden');
-    $('giftReserveHint').textContent =
-      'Посмотрите другие свободные идеи из списка — наверняка там есть что-то классное!';
-  }
-
-  reserveBtn.onclick = () => handleReserveAction(wish.id);
-  unreserveBtn.onclick = () => handleUnreserveAction(wish.id);
-
-  const storeBtn = $('giftStoreLinkBtn');
-  if (safeLink) {
-    storeBtn.href = safeLink;
-    storeBtn.classList.remove('hidden');
-  } else {
-    storeBtn.classList.add('hidden');
-  }
-}
-
-function openGiftModal(wishId) {
-  populateGiftModal(wishId);
-  openModal('giftModal');
-}
-
-function updateImagePreview(urlOrPath) {
+function updateEditorSpatialPreview() {
   const box = $('wishImagePreviewBox');
-  const clean = normalizeImagePath(urlOrPath);
+  const clean = normalizeImagePath($('wishImageInput').value);
+  const [wmTop, wmBottom] = getWatermarkPair({
+    title: $('wishTitleInput').value,
+    store: $('wishStoreInput').value,
+    watermark: $('wishWatermarkInput').value,
+  });
+  $('previewWmTop').textContent = wmTop;
+  $('previewWmBottom').textContent = wmBottom;
+
   if (!clean) {
     box.innerHTML =
-      '<span class="muted-text small">Подсказка: можно скопировать картинку товара в буфер и нажать <strong>Ctrl+V</strong> прямо здесь.</span>';
+      '<span class="preview-empty-hint">Здесь появится фото товара на фоне комнаты · можно вставить скриншот через <strong>Ctrl+V</strong></span>';
     return;
   }
+
   box.innerHTML = `<img src="${escapeHtml(clean)}" data-media-src="${escapeHtml(
     clean
-  )}" data-store="Превью" alt="Превью" referrerpolicy="no-referrer" />
-  <span class="muted-text small">Изображение прикреплено. Можно заменить ссылкой или новым фото.</span>`;
+  )}" data-store="${escapeHtml($('wishStoreInput').value || 'Подарок')}" alt="Превью" referrerpolicy="no-referrer" />`;
   attachMediaFallbackHandlers(box);
 }
 
 function resetWishForm() {
   state.editingId = null;
   state.lastParsedUrl = '';
+  state.currentImageIsCutout = false;
   $('wishForm').reset();
+  $('autoCutoutCheck').checked = true;
   $('wishCurrencyInput').value = state.data.profile.currency || '₽';
   $('wishPriorityInput').value = 'medium';
   $('wishStatusInput').value = 'available';
   $('wishFormHeading').textContent = '✨ Добавить подарок по ссылке';
-  $('saveWishBtn').textContent = '💾 Сохранить подарок';
+  $('saveWishBtn').textContent = '💾 Сохранить в вишлист';
   $('cancelEditBtn').classList.add('hidden');
   $('parseStatusBox').classList.add('hidden');
   $('wishFormFeedback').classList.add('hidden');
   state.selectedOccasionsInForm = [];
   renderOccasionSelectorInForm();
-  updateImagePreview('');
+  updateEditorSpatialPreview();
 }
 
 function startEditingWish(wishId) {
@@ -892,6 +1002,7 @@ function startEditingWish(wishId) {
 
   state.editingId = wish.id;
   state.lastParsedUrl = wish.url || '';
+  state.currentImageIsCutout = Boolean(wish.isCutout);
   $('wishFormHeading').textContent = '✏️ Редактировать подарок';
   $('saveWishBtn').textContent = '💾 Обновить подарок';
   $('cancelEditBtn').classList.remove('hidden');
@@ -902,16 +1013,17 @@ function startEditingWish(wishId) {
   $('wishCurrencyInput').value = wish.currency || state.data.profile.currency || '₽';
   $('wishStoreInput').value = wish.store || '';
   $('wishImageInput').value = wish.image || '';
+  $('wishWatermarkInput').value = wish.watermark || '';
+  $('wishSpecsInput').value = Array.isArray(wish.specs) ? wish.specs.join(', ') : '';
   $('wishPriorityInput').value = wish.priority || 'medium';
   $('wishStatusInput').value = wish.status || 'available';
-  $('wishNoteInput').value = wish.note || '';
+  $('wishNoteInput').value = wish.note || wish.description || '';
 
   state.selectedOccasionsInForm = Array.isArray(wish.occasions) ? [...wish.occasions] : [];
   renderOccasionSelectorInForm();
-  updateImagePreview(wish.image || '');
+  updateEditorSpatialPreview();
   switchAdminTab('wishes');
   openModal('adminModal');
-  $('wishForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function persistChanges(commitMessage) {
@@ -922,9 +1034,7 @@ async function persistChanges(commitMessage) {
       commitMessage,
       state.sha
     );
-    if (!res.ok) {
-      return { ok: false, error: res.error };
-    }
+    if (!res.ok) return { ok: false, error: res.error };
     state.sha = res.sha;
     return { ok: true };
   }
@@ -935,6 +1045,44 @@ async function persistChanges(commitMessage) {
   }
 
   return { ok: false, error: 'Сначала войдите в панель управления.' };
+}
+
+async function storeProcessedBlob(blob, nameHint) {
+  if (state.mode === 'github') {
+    const uploaded = await uploadImageToGitHub(
+      { ...state.repoConfig, token: state.token },
+      blob,
+      nameHint
+    );
+    if (uploaded.ok) return uploaded.path;
+  }
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function attemptRemoteCutout(imageUrl) {
+  if (!imageUrl || !isSafeHttpUrl(imageUrl)) return false;
+  const box = $('parseStatusBox');
+  box.textContent = '✂️ Вырезаю белый фон, чтобы товар парил в комнате...';
+  box.className = 'parse-status';
+
+  const cut = await tryCutoutRemoteImageUrl(imageUrl);
+  if (!cut.ok || !cut.blob) {
+    state.currentImageIsCutout = false;
+    return false;
+  }
+
+  const storedPath = await storeProcessedBlob(cut.blob, $('wishTitleInput').value || 'gift');
+  if (storedPath && isSafeMediaUrl(storedPath)) {
+    $('wishImageInput').value = storedPath;
+    state.currentImageIsCutout = true;
+    updateEditorSpatialPreview();
+    return true;
+  }
+  return false;
 }
 
 async function runUrlRecognition(force = false) {
@@ -959,7 +1107,7 @@ async function runUrlRecognition(force = false) {
 
   btn.disabled = true;
   btnText.textContent = '⏳ Читаю...';
-  box.textContent = 'Ищу название, фото и цену на странице товара...';
+  box.textContent = 'Распознаю название, картинку и цену товара...';
   box.className = 'parse-status';
 
   const parsed = await parseProductUrl(clean, {
@@ -976,48 +1124,66 @@ async function runUrlRecognition(force = false) {
   }
 
   if (parsed.store) $('wishStoreInput').value = parsed.store;
-  if (parsed.title) $('wishTitleInput').value = parsed.title;
+  if (parsed.title) {
+    $('wishTitleInput').value = parsed.title;
+    const [w1, w2] = buildSpatialWatermark(parsed.title, parsed.store);
+    $('wishWatermarkInput').value = `${w1} ${w2}`;
+  }
   if (parsed.price !== null) $('wishPriceInput').value = String(parsed.price);
   if (parsed.currency) $('wishCurrencyInput').value = parsed.currency;
-  if (parsed.image) {
-    $('wishImageInput').value = parsed.image;
-    updateImagePreview(parsed.image);
+  if (parsed.description && !$('wishNoteInput').value.trim()) {
+    $('wishNoteInput').value = parsed.description;
   }
 
+  state.currentImageIsCutout = false;
   box.textContent = parsed.statusMessage;
   box.className = `parse-status ${parsed.blocked || !parsed.image ? 'is-warn' : 'is-success'}`;
+
+  if (parsed.image) {
+    $('wishImageInput').value = parsed.image;
+    updateEditorSpatialPreview();
+    if ($('autoCutoutCheck').checked) {
+      box.textContent = `${parsed.statusMessage} Пробую убрать белый фон...`;
+      const cutSuccess = await attemptRemoteCutout(parsed.image);
+      if (cutSuccess) {
+        box.textContent = `Готово! Распознали товар с ${parsed.store} и красиво вырезали фон ✨`;
+        box.className = 'parse-status is-success';
+      } else {
+        box.textContent = parsed.statusMessage;
+        box.className = 'parse-status is-success';
+      }
+    }
+  } else {
+    updateEditorSpatialPreview();
+  }
 }
 
 async function handleImageUploadOrPaste(fileOrBlob, nameHint = 'gift') {
   if (!fileOrBlob) return;
+  const preview = $('wishImagePreviewBox');
+  preview.innerHTML = '<span class="preview-empty-hint">⏳ Обрабатываю изображение...</span>';
 
-  if (state.mode === 'github') {
-    const box = $('wishImagePreviewBox');
-    box.innerHTML = '<span class="muted-text small">⏳ Сжимаю и загружаю фото в GitHub...</span>';
-    const res = await uploadImageToGitHub({ ...state.repoConfig, token: state.token }, fileOrBlob, nameHint);
-    if (!res.ok) {
-      showToast(res.error || 'Не удалось загрузить картинку');
-      updateImagePreview($('wishImageInput').value);
-      return;
+  let finalBlob = fileOrBlob;
+  let isCutout = false;
+
+  if ($('autoCutoutCheck').checked) {
+    const cutRes = await processBlobForCutout(fileOrBlob);
+    if (cutRes.cutoutDone && cutRes.blob) {
+      finalBlob = cutRes.blob;
+      isCutout = true;
     }
-    $('wishImageInput').value = res.path;
-    updateImagePreview(res.path);
-    showToast('Фото загружено в репозиторий!');
-    return;
   }
 
-  const reader = new FileReader();
-  reader.onload = () => {
-    const dataUrl = String(reader.result || '');
-    if (isSafeMediaUrl(dataUrl)) {
-      $('wishImageInput').value = dataUrl;
-      updateImagePreview(dataUrl);
-      showToast('Фото добавлено в черновик!');
-    } else {
-      showToast('Поддерживаются PNG, JPEG, WebP или GIF');
-    }
-  };
-  reader.readAsDataURL(fileOrBlob);
+  const stored = await storeProcessedBlob(finalBlob, nameHint);
+  if (stored && isSafeMediaUrl(stored)) {
+    $('wishImageInput').value = stored;
+    state.currentImageIsCutout = isCutout;
+    updateEditorSpatialPreview();
+    showToast(isCutout ? 'Фото добавлено и фон вырезан ✂️' : 'Фото добавлено!');
+  } else {
+    updateEditorSpatialPreview();
+    showToast('Не удалось обработать фото');
+  }
 }
 
 function switchAdminTab(tabName) {
@@ -1043,15 +1209,6 @@ function downloadWishesJson() {
 }
 
 function bindEvents() {
-  const heroGiftBtn = $('heroGiftBtn');
-  if (heroGiftBtn) {
-    heroGiftBtn.addEventListener('click', () => {
-      heroGiftBtn.classList.add('is-popped');
-      launchConfetti();
-      setTimeout(() => heroGiftBtn.classList.remove('is-popped'), 750);
-    });
-  }
-
   $('themeToggleBtn').addEventListener('click', () => {
     const cur = document.documentElement.getAttribute('data-theme');
     applyTheme(cur === 'dark' ? 'light' : 'dark');
@@ -1067,13 +1224,17 @@ function bindEvents() {
     }
   });
 
+  $('openOverviewBtn').addEventListener('click', () => {
+    renderOverviewModal();
+    openModal('overviewModal');
+  });
+
   const openAdmin = () => {
     renderAdminChrome();
     openModal('adminModal');
   };
 
   $('openAdminBtn').addEventListener('click', openAdmin);
-  $('footerAdminBtn').addEventListener('click', openAdmin);
   $('bannerAdminBtn').addEventListener('click', () => {
     state.mode = 'public';
     renderAdminChrome();
@@ -1088,54 +1249,78 @@ function bindEvents() {
     showToast('Черновик сброшен');
   });
 
+  // Topbar occasions filter
   $('occasionsFilterRow').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-occasion]');
     if (!btn) return;
     state.filters.occasion = btn.dataset.occasion;
-    renderOccasionFilters();
-    renderWishesGrid();
+    renderTopbar();
+    renderSpatialFeed();
+    renderOverviewModal();
+    scrollToSlide(0);
   });
 
+  // Overview search/filter controls
   $('searchInput').addEventListener('input', (e) => {
     state.filters.search = e.target.value;
-    renderWishesGrid();
+    renderSpatialFeed();
+    renderOverviewModal();
   });
 
   $('statusFilter').addEventListener('change', (e) => {
     state.filters.status = e.target.value;
-    renderWishesGrid();
+    renderSpatialFeed();
+    renderOverviewModal();
   });
 
   $('budgetFilter').addEventListener('change', (e) => {
     state.filters.budget = e.target.value;
-    renderWishesGrid();
+    renderSpatialFeed();
+    renderOverviewModal();
   });
 
   $('sortSelect').addEventListener('change', (e) => {
     state.filters.sort = e.target.value;
-    renderWishesGrid();
+    renderSpatialFeed();
+    renderOverviewModal();
   });
 
-  $('emptyActionBtn').addEventListener('click', (e) => {
-    const action = e.currentTarget.dataset.action;
-    if (action === 'reset-filters') {
-      state.filters = { occasion: 'all', search: '', status: 'all', budget: 'all', sort: 'custom' };
-      $('searchInput').value = '';
-      $('statusFilter').value = 'all';
-      $('budgetFilter').value = 'all';
-      $('sortSelect').value = 'custom';
-      renderOccasionFilters();
-      renderWishesGrid();
-    } else {
-      openAdmin();
+  $('overviewGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-jump-slide]');
+    if (!card) return;
+    const idx = Number(card.dataset.jumpSlide);
+    closeModal('overviewModal');
+    scrollToSlide(idx);
+  });
+
+  // Right vertical rail navigation
+  $('railPrevBtn').addEventListener('click', () => scrollToSlide(state.activeSlideIndex - 1));
+  $('railNextBtn').addEventListener('click', () => scrollToSlide(state.activeSlideIndex + 1));
+  $('railDots').addEventListener('click', (e) => {
+    const dot = e.target.closest('[data-jump-slide]');
+    if (!dot) return;
+    scrollToSlide(Number(dot.dataset.jumpSlide));
+  });
+
+  // Main spatial feed actions
+  $('spatialFeed').addEventListener('click', (e) => {
+    const welcomeBtn = e.target.closest('[data-welcome-action]');
+    if (welcomeBtn) {
+      if (welcomeBtn.dataset.welcomeAction === 'reset-filters') {
+        state.filters = { occasion: 'all', search: '', status: 'all', budget: 'all', sort: 'custom' };
+        $('searchInput').value = '';
+        $('statusFilter').value = 'all';
+        $('budgetFilter').value = 'all';
+        $('sortSelect').value = 'custom';
+        renderAll();
+      } else {
+        openAdmin();
+      }
+      return;
     }
-  });
 
-  // Grid clicks
-  $('wishesGrid').addEventListener('click', (e) => {
     const editBtn = e.target.closest('[data-edit-wish]');
     if (editBtn) {
-      e.stopPropagation();
       startEditingWish(editBtn.dataset.editWish);
       return;
     }
@@ -1149,12 +1334,6 @@ function bindEvents() {
     const unreserveBtn = e.target.closest('[data-unreserve-wish]');
     if (unreserveBtn) {
       handleUnreserveAction(unreserveBtn.dataset.unreserveWish);
-      return;
-    }
-
-    const openBtn = e.target.closest('[data-open-gift]');
-    if (openBtn) {
-      openGiftModal(openBtn.dataset.openGift);
     }
   });
 
@@ -1171,13 +1350,23 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.activeModal) {
       closeModal(state.activeModal);
+      return;
     }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
       e.preventDefault();
       openAdmin();
+      return;
+    }
+    if (!state.activeModal && (e.key === 'ArrowDown' || e.key === 'PageDown')) {
+      e.preventDefault();
+      scrollToSlide(state.activeSlideIndex + 1);
+    } else if (!state.activeModal && (e.key === 'ArrowUp' || e.key === 'PageUp')) {
+      e.preventDefault();
+      scrollToSlide(state.activeSlideIndex - 1);
     }
   });
 
+  // GitHub Auth
   $('githubAuthForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const owner = $('ghOwnerInput').value.trim();
@@ -1256,9 +1445,7 @@ function bindEvents() {
     clearSavedToken();
     state.token = '';
     state.sha = null;
-    if (state.mode === 'github') {
-      state.mode = 'public';
-    }
+    if (state.mode === 'github') state.mode = 'public';
     resetWishForm();
     renderAll();
     showToast('Вы вышли из панели управления');
@@ -1293,7 +1480,28 @@ function bindEvents() {
     }
   });
 
-  $('wishImageInput').addEventListener('input', (e) => updateImagePreview(e.target.value));
+  $('wishTitleInput').addEventListener('input', updateEditorSpatialPreview);
+  $('wishStoreInput').addEventListener('input', updateEditorSpatialPreview);
+  $('wishWatermarkInput').addEventListener('input', updateEditorSpatialPreview);
+  $('wishImageInput').addEventListener('input', () => {
+    state.currentImageIsCutout = false;
+    updateEditorSpatialPreview();
+  });
+
+  $('cutoutNowBtn').addEventListener('click', async () => {
+    const val = $('wishImageInput').value.trim();
+    if (!val) {
+      showToast('Сначала укажите или вставьте картинку');
+      return;
+    }
+    if (isSafeHttpUrl(val)) {
+      const ok = await attemptRemoteCutout(val);
+      showToast(ok ? 'Белый фон вырезан ✂️' : 'Фон сложный или защищён CORS — оставил в стеклянной рамке');
+    } else {
+      showToast('Картинка уже обработана локально');
+    }
+  });
+
   $('wishImageFileInput').addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (file) handleImageUploadOrPaste(file, $('wishTitleInput').value || 'gift');
@@ -1337,6 +1545,10 @@ function bindEvents() {
     const rawPrice = $('wishPriceInput').value.trim();
     const price = rawPrice === '' ? null : Math.max(0, Math.round(Number(rawPrice)));
     const image = normalizeImagePath($('wishImageInput').value);
+    const specs = $('wishSpecsInput')
+      .value.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     const wishPayload = {
       id: state.editingId || `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1346,6 +1558,9 @@ function bindEvents() {
       currency: $('wishCurrencyInput').value || state.data.profile.currency || '₽',
       store: $('wishStoreInput').value.trim() || (cleanUrl ? detectStoreInfo(cleanUrl).name : ''),
       image,
+      isCutout: state.currentImageIsCutout || isCutoutImage({ image }),
+      watermark: $('wishWatermarkInput').value.trim(),
+      specs,
       occasions: [...state.selectedOccasionsInForm],
       priority: $('wishPriorityInput').value || 'medium',
       status: $('wishStatusInput').value || 'available',
@@ -1376,7 +1591,7 @@ function bindEvents() {
     saveBtn.disabled = false;
     if (!saved.ok) {
       state.data.wishes = previousWishes;
-      saveBtn.textContent = state.editingId ? '💾 Обновить подарок' : '💾 Сохранить подарок';
+      saveBtn.textContent = state.editingId ? '💾 Обновить подарок' : '💾 Сохранить в вишлист';
       feedback.textContent = saved.error;
       feedback.className = 'inline-alert error';
       return;
@@ -1384,11 +1599,12 @@ function bindEvents() {
 
     resetWishForm();
     renderAll();
+    scrollToSlide(0);
     launchConfetti();
     showToast(
       state.mode === 'github'
         ? 'Подарок сохранён в GitHub! На сайте обновится через ~20 сек.'
-        : 'Подарок сохранён в черновик!'
+        : 'Подарок добавлен в сцену!'
     );
   });
 
@@ -1459,16 +1675,6 @@ function bindEvents() {
 
   $('exportJsonBtn').addEventListener('click', downloadWishesJson);
 
-  $('copySqlBtn').addEventListener('click', async () => {
-    const sql = $('supabaseSqlCode').textContent || '';
-    try {
-      await navigator.clipboard.writeText(sql);
-      showToast('SQL-код для Supabase скопирован!');
-    } catch {
-      showToast('Скопируйте SQL-код вручную');
-    }
-  });
-
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const prevProfile = structuredClone(state.data.profile);
@@ -1479,7 +1685,7 @@ function bindEvents() {
       .filter(Boolean);
 
     state.data.profile = {
-      title: $('setTitleInput').value.trim() || 'Мой Вишлист',
+      title: $('setTitleInput').value.trim() || 'Вишлист Даниила',
       ownerName: $('setOwnerInput').value.trim(),
       subtitle: $('setSubtitleInput').value.trim(),
       currency: $('setCurrencyInput').value || '₽',

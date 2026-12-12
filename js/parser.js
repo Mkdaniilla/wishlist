@@ -62,12 +62,17 @@ const BLOCKED_TITLE_PATTERNS = [
   /cloudflare/i,
   /antibot/i,
   /captcha/i,
+  /showcaptcha/i,
   /доступ ограничен/i,
   /подтвердите,?\s*что\s*вы\s*не\s*робот/i,
   /включите\s*javascript/i,
   /enable\s*javascript/i,
   /sorry,?\s*something went wrong/i,
   /please wait/i,
+  /^yandex$/i,
+  /^яндекс$/i,
+  /^яндекс\s*маркет$/i,
+  /^finds everything$/i,
 ];
 
 const TITLE_SUFFIX_NOISE = [
@@ -162,6 +167,115 @@ function cleanProductTitle(rawTitle) {
   return title.trim();
 }
 
+function cleanProductDescription(rawDesc) {
+  if (!rawDesc) return '';
+  let desc = String(rawDesc).replace(/\s+/g, ' ').trim();
+  if (/купить\s+.*(недорого|выгодн|доставк|интернет-магазин)/i.test(desc)) {
+    // Strip leading SEO marketing spam sentence if possible
+    const parts = desc.split(/(?<=[.!])\s+/);
+    const filtered = parts.filter((p) => !/доставк|низким ценам|выгодной цене|интернет-магазин/i.test(p));
+    desc = filtered.join(' ').trim();
+  }
+  return desc.slice(0, 220);
+}
+
+export function buildSpatialWatermark(title, store = '') {
+  const words = String(title || '')
+    .replace(/[«»"'()[\],.:;!?/]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+
+  // Prefer crisp brand/model tokens (Latin or alphanumeric) if present, else clean short words
+  const brandTokens = words.filter((w) => /^[A-Za-z0-9-]+$/.test(w) && w.length <= 12);
+  if (brandTokens.length >= 2) {
+    return [brandTokens[0].toUpperCase(), brandTokens[1].toUpperCase()];
+  }
+  if (brandTokens.length === 1) {
+    const other = words.find((w) => w !== brandTokens[0] && w.length <= 11) || store || 'GIFT';
+    return [brandTokens[0].toUpperCase(), other.toUpperCase().slice(0, 12)];
+  }
+  if (words.length >= 2) {
+    return [words[0].toUpperCase().slice(0, 12), words[1].toUpperCase().slice(0, 12)];
+  }
+  if (words.length === 1) {
+    return [
+      (store || 'GIFT').toUpperCase().slice(0, 12),
+      words[0].toUpperCase().slice(0, 12),
+    ];
+  }
+  return ['WISH', 'LIST'];
+}
+
+const RU_MARKETPLACE_HOSTS =
+  /(^|\.)(market\.yandex\.ru|ozon\.ru|wildberries\.ru|wb\.ru|megamarket\.ru|avito\.ru|dns-shop\.ru|mvideo\.ru|eldorado\.ru|citilink\.ru|goldapple\.ru|lamoda\.ru|chitai-gorod\.ru|detmir\.ru|sportmaster\.ru)$/i;
+
+const LATIN_KEEP_WORDS = new Set([
+  'apple', 'iphone', 'ipad', 'macbook', 'airpods', 'watch', 'sony', 'samsung',
+  'xiaomi', 'huawei', 'honor', 'lenovo', 'asus', 'acer', 'dell', 'hp', 'msi',
+  'lg', 'bosch', 'philips', 'dyson', 'nike', 'adidas', 'puma', 'reebok',
+  'new', 'balance', 'asics', 'zara', 'uniqlo', 'lego', 'steam', 'nintendo',
+  'switch', 'playstation', 'xbox', 'jbl', 'marshall', 'bose', 'sennheiser',
+  'logitech', 'razer', 'keychron', 'delonghi', 'tefal', 'braun', 'garmin',
+  'ztto', 'giyo', 'ssy', 'shimano', 'sram', 'rockshox', 'pro', 'max', 'mini',
+  'plus', 'ultra', 'air', 'lite', 'neo', 'se', 'usb', 'type', 'wifi',
+  'bluetooth', 'ssd', 'hdd', 'led', 'rgb', 'oled', 'qled', 'hdr', 'smart',
+  'home', 'kit', 'set', 'black', 'white', 'blue', 'red', 'green', 'pink',
+  'gold', 'silver', 'gray', 'grey', 'av', 'fv', 'gp', 'mtb', 'bmx',
+]);
+
+function translitRussianWord(word) {
+  const lower = word.toLowerCase();
+  if (lower === 'avfv') return 'AV/FV';
+  if (lower === 'grud') return 'грудь';
+  if (/\d/.test(lower)) return word.toUpperCase();
+  // Keep 2-4 letter consonant-only acronyms (ssy, gp, usb, etc.) uppercase
+  if (lower.length >= 2 && lower.length <= 4 && !/[aeiou]/i.test(lower)) {
+    return word.toUpperCase();
+  }
+  if (LATIN_KEEP_WORDS.has(lower)) {
+    return lower.length <= 4 && !/^(new|red|air|max|pro|mini|plus|blue|pink|gold|gray|grey|sony|nike|puma|zara|lego|bose|asus|acer|dell|xbox|giyo)$/.test(lower)
+      ? lower.toUpperCase()
+      : lower.charAt(0).toUpperCase() + lower.slice(1);
+  }
+  // If word contains 'w', 'q', or 'x' (rare in Russian translit), keep as brand/English word
+  if (/[wq]/.test(lower)) {
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  }
+
+  let s = lower;
+  // Common Russian ending patterns first
+  s = s.replace(/yye$/g, 'ые')
+       .replace(/iye$/g, 'ие')
+       .replace(/oye$/g, 'ое')
+       .replace(/aya$/g, 'ая')
+       .replace(/ykh$/g, 'ых')
+       .replace(/ikh$/g, 'их')
+       .replace(/ogo$/g, 'ого')
+       .replace(/ego$/g, 'его');
+
+  const multi = [
+    ['shch', 'щ'], ['sch', 'щ'], ['yo', 'ё'], ['zh', 'ж'], ['ch', 'ч'],
+    ['sh', 'ш'], ['yu', 'ю'], ['ya', 'я'], ['kh', 'х'], ['ts', 'ц'],
+    ['ye', 'е'], ['ey', 'ей'], ['iy', 'ий'], ['oy', 'ой'], ['ay', 'ай'],
+    ['uy', 'уй'], ['yy', 'ый'],
+  ];
+  for (const [lat, cyr] of multi) {
+    s = s.split(lat).join(cyr);
+  }
+
+  const single = {
+    a: 'а', b: 'б', v: 'в', g: 'г', d: 'д', e: 'е', z: 'з', i: 'и',
+    j: 'й', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', r: 'р',
+    s: 'с', t: 'т', u: 'у', f: 'ф', h: 'х', c: 'ц', y: 'й', x: 'кс',
+  };
+  let out = '';
+  for (const ch of s) {
+    out += single[ch] || ch;
+  }
+  return out;
+}
+
 export function extractTitleFromUrlSlug(rawUrl) {
   try {
     const url = new URL(rawUrl);
@@ -203,6 +317,15 @@ export function extractTitleFromUrlSlug(rawUrl) {
       .trim();
 
     if (!cleaned || cleaned.length < 3) return '';
+
+    const isRuHost = RU_MARKETPLACE_HOSTS.test(url.hostname.replace(/^www\./i, ''));
+    const hasCyrillic = /[а-яё]/i.test(cleaned);
+    if (isRuHost && !hasCyrillic) {
+      const words = cleaned.split(/\s+/).map(translitRussianWord);
+      const joined = words.join(' ').trim().replace(/\b916\s+(дюйм)/gi, '9/16 $1');
+      return joined.charAt(0).toUpperCase() + joined.slice(1);
+    }
+
     return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
   } catch {
     return '';
@@ -458,7 +581,7 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
   return {
     blocked: false,
     title: cleanProductTitle(title),
-    description: description.replace(/\s+/g, ' ').trim().slice(0, 260),
+    description: cleanProductDescription(description),
     image,
     price,
     currency,
@@ -622,12 +745,14 @@ export async function parseProductUrl(rawUrl, options = {}) {
   }
 
   if (microlinkData) {
+    const mlFinalUrl = String(microlinkData.url || '');
+    const mlRedirectedToCaptcha = /showcaptcha|captcha|challenge|antibot/i.test(mlFinalUrl);
     const mlTitle = cleanProductTitle(microlinkData.title || '');
-    const mlBlocked = isBlockedOrGenericTitle(mlTitle, store.name);
+    const mlBlocked = mlRedirectedToCaptcha || isBlockedOrGenericTitle(mlTitle, store.name);
     if (!mlBlocked) {
       if (!result.title) result.title = mlTitle;
       if (!result.description && microlinkData.description) {
-        result.description = String(microlinkData.description).replace(/\s+/g, ' ').trim().slice(0, 260);
+        result.description = cleanProductDescription(microlinkData.description);
       }
       if (!result.image && microlinkData.image?.url) {
         result.image = resolveImageUrl(microlinkData.image.url, cleanUrl);
@@ -638,8 +763,8 @@ export async function parseProductUrl(rawUrl, options = {}) {
     }
   }
 
-  // Only invoke public HTML fallback proxy when Microlink couldn't extract title/image
-  if ((!result.title || !result.image) && !htmlResult) {
+  // Only invoke public HTML fallback proxy when Microlink failed without hitting a CAPTCHA
+  if ((!result.title || !result.image) && !htmlResult && !blockedByHtml) {
     const fallbackHtml = await tryHtmlViaProxies(cleanUrl, '');
     if (fallbackHtml?.html) {
       const extracted = extractMetadataFromHtml(fallbackHtml.html, cleanUrl, store.name);
