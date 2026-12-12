@@ -83,10 +83,9 @@ const state = {
   selectedOccasionsInForm: [],
   activeModal: null,
   activeSlideIndex: 0,
-  isProgrammaticScrollUntil: 0,
+  transitionTimer: null,
   lastParsedUrl: '',
   currentImageIsCutout: false,
-  slideObserver: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -499,6 +498,7 @@ function renderSpatialFeed() {
 
   if (state.data.wishes.length === 0) {
     feed.innerHTML = renderWelcomeSlide(false);
+    feed.querySelector('.spatial-slide')?.classList.add('is-active');
     rail.classList.add('hidden');
     bindSlideDynamicEvents(feed);
     return;
@@ -506,10 +506,15 @@ function renderSpatialFeed() {
 
   if (filtered.length === 0) {
     feed.innerHTML = renderWelcomeSlide(true);
+    feed.querySelector('.spatial-slide')?.classList.add('is-active');
     rail.classList.add('hidden');
     bindSlideDynamicEvents(feed);
     return;
   }
+
+  const safeActive = Math.max(0, Math.min(filtered.length - 1, state.activeSlideIndex));
+  state.activeSlideIndex = safeActive;
+  $('roomBackdrop').style.setProperty('--slide-idx', String(safeActive));
 
   feed.innerHTML = filtered
     .map((wish, idx) => {
@@ -577,7 +582,7 @@ function renderSpatialFeed() {
            </button>`;
 
       return `
-        <section class="spatial-slide ${idx === 0 ? 'is-visible' : ''} ${
+        <section class="spatial-slide ${idx === safeActive ? 'is-active' : ''} ${
           avail.isTaken ? 'is-taken' : ''
         }" data-slide-index="${idx}" data-wish-id="${escapeHtml(wish.id)}">
           <div class="slide-stage-grid">
@@ -652,7 +657,7 @@ function renderSpatialFeed() {
 
           ${
             idx === 0 && filtered.length > 1
-              ? '<div class="scroll-cue">Листайте вниз ↓ или используйте панель справа</div>'
+              ? '<div class="scroll-cue">Крутите колесо мыши ↓ — товары сменятся прямо в комнате</div>'
               : ''
           }
         </section>
@@ -666,7 +671,7 @@ function renderSpatialFeed() {
     dotsEl.innerHTML = filtered
       .map((wish, idx) => {
         const avail = getWishAvailability(wish);
-        return `<button type="button" class="rail-dot ${idx === 0 ? 'active' : ''} ${
+        return `<button type="button" class="rail-dot ${idx === safeActive ? 'active' : ''} ${
           avail.isTaken ? 'is-taken' : ''
         }" data-jump-slide="${idx}" title="${escapeHtml(wish.title)}" aria-label="${escapeHtml(
           wish.title
@@ -679,7 +684,6 @@ function renderSpatialFeed() {
 
   attachMediaFallbackHandlers(feed);
   bindSlideDynamicEvents(feed);
-  setupSlideObserver();
 }
 
 function bindSlideDynamicEvents(container) {
@@ -697,48 +701,54 @@ function bindSlideDynamicEvents(container) {
   });
 }
 
-function setupSlideObserver() {
-  if (state.slideObserver) {
-    state.slideObserver.disconnect();
-  }
+function scrollToSlide(index) {
   const feed = $('spatialFeed');
   const slides = Array.from(feed.querySelectorAll('.spatial-slide'));
   if (slides.length === 0) return;
 
-  state.slideObserver = new IntersectionObserver(
-    (entries) => {
-      if (Date.now() < state.isProgrammaticScrollUntil) return;
-      for (const entry of entries) {
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
-          const idx = Number(entry.target.dataset.slideIndex || 0);
-          state.activeSlideIndex = idx;
-          entry.target.classList.add('is-visible');
-          document.querySelectorAll('.rail-dot').forEach((dot, dIdx) => {
-            dot.classList.toggle('active', dIdx === idx);
-          });
-        }
-      }
-    },
-    { root: feed, threshold: [0.45, 0.7] }
-  );
-
-  slides.forEach((s) => state.slideObserver.observe(s));
-}
-
-function scrollToSlide(index) {
-  const feed = $('spatialFeed');
-  const slides = feed.querySelectorAll('.spatial-slide');
-  if (slides.length === 0) return;
   const clamped = Math.max(0, Math.min(slides.length - 1, index));
-  state.activeSlideIndex = clamped;
-  state.isProgrammaticScrollUntil = Date.now() + 580;
-  slides.forEach((s, sIdx) => {
-    if (sIdx === clamped) s.classList.add('is-visible');
+  const prevIdx = state.activeSlideIndex;
+  if (clamped === prevIdx && slides[clamped]?.classList.contains('is-active')) {
+    return;
+  }
+
+  const goingNext = clamped > prevIdx;
+  const outgoing = slides[prevIdx];
+  const incoming = slides[clamped];
+
+  clearTimeout(state.transitionTimer);
+  slides.forEach((s) => {
+    s.classList.remove(
+      'is-active',
+      'enter-from-next',
+      'enter-from-prev',
+      'is-exiting-next',
+      'is-exiting-prev'
+    );
   });
+
+  if (outgoing && outgoing !== incoming) {
+    outgoing.classList.add(goingNext ? 'is-exiting-next' : 'is-exiting-prev');
+  }
+
+  if (incoming) {
+    // Force reflow so rapid jumps re-trigger keyframes cleanly
+    void incoming.offsetWidth;
+    incoming.classList.add('is-active', goingNext ? 'enter-from-next' : 'enter-from-prev');
+  }
+
+  state.activeSlideIndex = clamped;
+  $('roomBackdrop').style.setProperty('--slide-idx', String(clamped));
+
   document.querySelectorAll('.rail-dot').forEach((dot, dIdx) => {
     dot.classList.toggle('active', dIdx === clamped);
   });
-  slides[clamped]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  state.transitionTimer = setTimeout(() => {
+    slides.forEach((s) => {
+      s.classList.remove('is-exiting-next', 'is-exiting-prev', 'enter-from-next', 'enter-from-prev');
+    });
+  }, 750);
 }
 
 function renderOverviewModal() {
@@ -1264,33 +1274,37 @@ function bindEvents() {
     const btn = e.target.closest('[data-occasion]');
     if (!btn) return;
     state.filters.occasion = btn.dataset.occasion;
+    state.activeSlideIndex = 0;
     renderTopbar();
     renderSpatialFeed();
     renderOverviewModal();
-    scrollToSlide(0);
   });
 
   // Overview search/filter controls
   $('searchInput').addEventListener('input', (e) => {
     state.filters.search = e.target.value;
+    state.activeSlideIndex = 0;
     renderSpatialFeed();
     renderOverviewModal();
   });
 
   $('statusFilter').addEventListener('change', (e) => {
     state.filters.status = e.target.value;
+    state.activeSlideIndex = 0;
     renderSpatialFeed();
     renderOverviewModal();
   });
 
   $('budgetFilter').addEventListener('change', (e) => {
     state.filters.budget = e.target.value;
+    state.activeSlideIndex = 0;
     renderSpatialFeed();
     renderOverviewModal();
   });
 
   $('sortSelect').addEventListener('change', (e) => {
     state.filters.sort = e.target.value;
+    state.activeSlideIndex = 0;
     renderSpatialFeed();
     renderOverviewModal();
   });
@@ -1376,7 +1390,7 @@ function bindEvents() {
     }
   });
 
-  // Smooth mouse-wheel & trackpad slide switching (fixes Windows notched wheel snap-back)
+  // Smooth scroll-triggered transitions on wheel/trackpad and touch swipe
   let wheelLocked = false;
   let wheelDeltaAcc = 0;
   let wheelResetTimer = null;
@@ -1386,6 +1400,7 @@ function bindEvents() {
     (e) => {
       if (state.activeModal) return;
       if (e.target.closest('.modal-card, .topbar-occasions, .rail-dots')) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const slides = $('spatialFeed').querySelectorAll('.spatial-slide');
       if (slides.length <= 1) return;
 
@@ -1398,17 +1413,51 @@ function bindEvents() {
         wheelDeltaAcc = 0;
       }, 140);
 
-      if (Math.abs(wheelDeltaAcc) >= 24) {
+      if (Math.abs(wheelDeltaAcc) >= 20) {
         const dir = wheelDeltaAcc > 0 ? 1 : -1;
         wheelDeltaAcc = 0;
         wheelLocked = true;
         scrollToSlide(state.activeSlideIndex + dir);
         setTimeout(() => {
           wheelLocked = false;
-        }, 520);
+        }, 480);
       }
     },
     { passive: false }
+  );
+
+  // Touch swipe up/down support for mobile spatial transitions
+  let touchStartY = null;
+  let touchStartX = null;
+  $('spatialFeed').addEventListener(
+    'touchstart',
+    (e) => {
+      if (state.activeModal || e.touches.length !== 1) return;
+      touchStartY = e.touches[0].clientY;
+      touchStartX = e.touches[0].clientX;
+    },
+    { passive: true }
+  );
+  $('spatialFeed').addEventListener(
+    'touchend',
+    (e) => {
+      if (touchStartY === null || state.activeModal) return;
+      const touch = e.changedTouches[0];
+      const dy = touchStartY - touch.clientY;
+      const dx = Math.abs(touchStartX - touch.clientX);
+      touchStartY = null;
+      touchStartX = null;
+      if (Math.abs(dy) > 48 && Math.abs(dy) > dx * 1.4) {
+        const activeSlide = $('spatialFeed').querySelector('.spatial-slide.is-active');
+        if (activeSlide) {
+          const atTop = activeSlide.scrollTop <= 2;
+          const atBottom = activeSlide.scrollTop + activeSlide.clientHeight >= activeSlide.scrollHeight - 4;
+          if ((dy > 0 && !atBottom) || (dy < 0 && !atTop)) return;
+        }
+        scrollToSlide(state.activeSlideIndex + (dy > 0 ? 1 : -1));
+      }
+    },
+    { passive: true }
   );
 
   // GitHub Auth
@@ -1642,9 +1691,9 @@ function bindEvents() {
       return;
     }
 
+    if (!state.editingId) state.activeSlideIndex = 0;
     resetWishForm();
     renderAll();
-    scrollToSlide(0);
     launchConfetti();
     showToast(
       state.mode === 'github'

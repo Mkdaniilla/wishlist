@@ -61,12 +61,12 @@ body {
 
 .room-backdrop {
   position: absolute;
-  inset: -2%;
+  inset: -4%;
   background-image: url('./assets/room-backdrop.jpg');
   background-size: cover;
   background-position: center 68%;
-  transition: filter 0.5s ease, transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
-  transform: scale(1.02);
+  transition: filter 0.5s ease, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: scale(calc(1.03 + var(--slide-idx, 0) * 0.015)) translate3d(0, calc(var(--slide-idx, 0) * -0.9%), 0);
 }
 
 [data-theme='dark'] .room-backdrop {
@@ -356,19 +356,13 @@ body {
   transform: scale(1.16);
 }
 
-/* Scroll-Snap Spatial Feed */
+/* Scroll-Triggered Spatial Stage (fixed in-place transitions, no webpage scroll) */
 .spatial-feed {
-  position: relative;
+  position: fixed;
+  inset: 0;
   z-index: 10;
-  height: 100dvh;
-  overflow-y: auto;
-  scroll-snap-type: y proximity;
-  scroll-behavior: smooth;
-  scrollbar-width: none;
-}
-
-.spatial-feed::-webkit-scrollbar {
-  display: none;
+  overflow: hidden;
+  perspective: 1400px;
 }
 
 .spatial-feed:focus {
@@ -376,13 +370,30 @@ body {
 }
 
 .spatial-slide {
-  position: relative;
-  min-height: 100dvh;
-  scroll-snap-align: start;
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding: 90px 84px 44px 48px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.spatial-slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  z-index: 3;
+}
+
+.spatial-slide.is-exiting-next,
+.spatial-slide.is-exiting-prev {
+  visibility: visible;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .slide-stage-grid {
@@ -395,7 +406,7 @@ body {
   gap: 36px;
 }
 
-/* Left Frosted Glass Card (VisionOS style) */
+/* Left Frosted Glass Card (anchored in place, morphs cleanly on scroll trigger) */
 .glass-product-card {
   position: relative;
   padding: 28px 28px 26px;
@@ -408,22 +419,43 @@ body {
     0 26px 64px -18px rgba(12, 9, 7, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
   color: #fff;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+  will-change: transform, opacity;
 }
 
-.spatial-slide.is-visible .glass-product-card {
-  animation: cardSlideIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+.spatial-slide.enter-from-next .glass-product-card {
+  animation: cardEnterNext 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes cardSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.spatial-slide.enter-from-prev .glass-product-card {
+  animation: cardEnterPrev 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.spatial-slide.is-exiting-next .glass-product-card {
+  animation: cardExitNext 0.42s cubic-bezier(0.4, 0, 0.8, 0.6) both;
+}
+
+.spatial-slide.is-exiting-prev .glass-product-card {
+  animation: cardExitPrev 0.42s cubic-bezier(0.4, 0, 0.8, 0.6) both;
+}
+
+@keyframes cardEnterNext {
+  from { opacity: 0; transform: translate3d(0, 32px, -40px) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes cardEnterPrev {
+  from { opacity: 0; transform: translate3d(0, -32px, -40px) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes cardExitNext {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, -28px, -30px) scale(0.96); }
+}
+
+@keyframes cardExitPrev {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, 28px, -30px) scale(0.96); }
 }
 
 .card-top-bar {
@@ -637,12 +669,54 @@ body {
   color: transparent;
   -webkit-text-stroke: 1.8px rgba(255, 255, 255, 0.72);
   transform: translate(-10%, -18%);
+  will-change: transform, opacity;
 }
 
 .wm-solid {
   color: rgba(255, 255, 255, 0.92);
   text-shadow: 0 12px 32px rgba(24, 16, 10, 0.16);
   transform: translate(12%, 22%);
+  will-change: transform, opacity;
+}
+
+.spatial-slide.enter-from-next .wm-outline,
+.spatial-slide.enter-from-prev .wm-outline {
+  animation: wmOutlineIn 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.spatial-slide.enter-from-next .wm-solid,
+.spatial-slide.enter-from-prev .wm-solid {
+  animation: wmSolidIn 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.spatial-slide.is-exiting-next .wm-outline,
+.spatial-slide.is-exiting-prev .wm-outline {
+  animation: wmOutlineOut 0.4s ease-out both;
+}
+
+.spatial-slide.is-exiting-next .wm-solid,
+.spatial-slide.is-exiting-prev .wm-solid {
+  animation: wmSolidOut 0.4s ease-out both;
+}
+
+@keyframes wmOutlineIn {
+  from { opacity: 0; transform: translate(-24%, -18%) scale(0.94); }
+  to { opacity: 1; transform: translate(-10%, -18%) scale(1); }
+}
+
+@keyframes wmSolidIn {
+  from { opacity: 0; transform: translate(26%, 22%) scale(0.94); }
+  to { opacity: 1; transform: translate(12%, 22%) scale(1); }
+}
+
+@keyframes wmOutlineOut {
+  from { opacity: 1; transform: translate(-10%, -18%); }
+  to { opacity: 0; transform: translate(-2%, -26%); }
+}
+
+@keyframes wmSolidOut {
+  from { opacity: 1; transform: translate(12%, 22%); }
+  to { opacity: 0; transform: translate(4%, 30%); }
 }
 
 .floating-product-wrap {
@@ -654,6 +728,43 @@ body {
   max-width: 430px;
   max-height: 360px;
   animation: productFloat 4.6s ease-in-out infinite;
+  will-change: transform, opacity, filter;
+}
+
+.spatial-slide.enter-from-next .floating-product-wrap {
+  animation: productEnterNext 0.68s cubic-bezier(0.16, 1, 0.3, 1) both, productFloat 4.6s ease-in-out 0.68s infinite;
+}
+
+.spatial-slide.enter-from-prev .floating-product-wrap {
+  animation: productEnterPrev 0.68s cubic-bezier(0.16, 1, 0.3, 1) both, productFloat 4.6s ease-in-out 0.68s infinite;
+}
+
+.spatial-slide.is-exiting-next .floating-product-wrap {
+  animation: productExitNext 0.42s cubic-bezier(0.4, 0, 0.8, 0.6) both;
+}
+
+.spatial-slide.is-exiting-prev .floating-product-wrap {
+  animation: productExitPrev 0.42s cubic-bezier(0.4, 0, 0.8, 0.6) both;
+}
+
+@keyframes productEnterNext {
+  from { opacity: 0; transform: translate3d(0, 58px, -120px) scale(0.82) rotate(-4deg); filter: blur(8px); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); filter: blur(0); }
+}
+
+@keyframes productEnterPrev {
+  from { opacity: 0; transform: translate3d(0, -58px, -120px) scale(0.82) rotate(4deg); filter: blur(8px); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); filter: blur(0); }
+}
+
+@keyframes productExitNext {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+  to { opacity: 0; transform: translate3d(0, -52px, -90px) scale(0.86) rotate(3deg); filter: blur(8px); }
+}
+
+@keyframes productExitPrev {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+  to { opacity: 0; transform: translate3d(0, 52px, -90px) scale(0.86) rotate(-3deg); filter: blur(8px); }
 }
 
 @keyframes productFloat {
@@ -724,6 +835,17 @@ body {
   background: radial-gradient(ellipse at center, rgba(20, 14, 10, 0.28) 0%, rgba(255, 255, 255, 0.08) 55%, transparent 72%);
   box-shadow: 0 0 26px rgba(255, 255, 255, 0.18);
   pointer-events: none;
+}
+
+.spatial-slide.enter-from-next .table-halo-ring,
+.spatial-slide.enter-from-prev .table-halo-ring {
+  animation: haloPulse 0.7s ease-out;
+}
+
+@keyframes haloPulse {
+  0% { transform: scale(0.86); box-shadow: 0 0 8px rgba(255, 255, 255, 0.1); }
+  50% { transform: scale(1.06); box-shadow: 0 0 38px rgba(255, 224, 170, 0.45); }
+  100% { transform: scale(1); box-shadow: 0 0 26px rgba(255, 255, 255, 0.18); }
 }
 
 /* Animated 3D Gift Box on Empty/Welcome Slide */
@@ -1434,18 +1556,15 @@ body {
     display: none;
   }
 
-  .spatial-feed {
-    scroll-snap-type: y proximity;
-  }
-
   .spatial-slide {
-    padding: 86px 52px 36px 20px;
+    padding: 84px 52px 30px 20px;
     justify-content: flex-start;
+    overflow-y: auto;
   }
 
   .slide-stage-grid {
     grid-template-columns: 1fr;
-    gap: 16px;
+    gap: 14px;
   }
 
   .spatial-product-stage {
