@@ -25,6 +25,7 @@ import {
   getReservationProvider,
 } from './reservations.js';
 import { processBlobForCutout, tryCutoutRemoteImageUrl } from './cutout.js';
+import { buildBookmarkletCode } from './bookmarklet.js';
 
 const DRAFT_STORAGE_KEY = 'wishlist_local_draft_v1';
 const THEME_STORAGE_KEY = 'wishlist_theme_v1';
@@ -86,6 +87,7 @@ const state = {
   transitionTimer: null,
   lastParsedUrl: '',
   currentImageIsCutout: false,
+  pendingPrefill: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -258,6 +260,7 @@ async function loadInitialData() {
     state.mode = 'draft';
     await refreshReservations();
     renderAll();
+    await applyPendingPrefillIfReady();
     return;
   }
 
@@ -288,6 +291,7 @@ async function loadInitialData() {
 
   await refreshReservations();
   renderAll();
+  await applyPendingPrefillIfReady();
 }
 
 function attachMediaFallbackHandlers(container) {
@@ -912,6 +916,97 @@ function renderAdminChrome() {
   $('ghOwnerInput').value = state.repoConfig.owner || '';
   $('ghRepoInput').value = state.repoConfig.repo || '';
   $('ghBranchInput').value = state.repoConfig.branch || 'main';
+
+  const authHint = $('prefillAuthHint');
+  if (state.pendingPrefill && !isAuth) {
+    authHint.textContent = `📌 Товар «${state.pendingPrefill.title || 'с вкладки'}» уже считан! Подключитесь к GitHub или откройте черновик, чтобы сохранить его.`;
+    authHint.classList.remove('hidden');
+  } else {
+    authHint.classList.add('hidden');
+  }
+
+  const bmLink = $('bookmarkletLink');
+  if (bmLink) {
+    bmLink.setAttribute('href', buildBookmarkletCode(window.location.href));
+  }
+}
+
+async function fillFormFromPrefill(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  resetWishForm();
+  switchAdminTab('wishes');
+  openModal('adminModal');
+
+  const cleanUrl = payload.url ? normalizeUrl(String(payload.url)) || '' : '';
+  const storeName = cleanUrl ? detectStoreInfo(cleanUrl).name : '';
+  const title = String(payload.title || '').trim();
+  const priceNum = Number(payload.price);
+  const hasPrice = Number.isFinite(priceNum) && priceNum > 0;
+  const currency = ['₽', '$', '€', '₸', 'BYN'].includes(payload.currency)
+    ? payload.currency
+    : state.data.profile.currency || '₽';
+  const imageUrl = isSafeHttpUrl(payload.image) ? String(payload.image).trim() : '';
+
+  if (cleanUrl) {
+    $('wishUrlInput').value = cleanUrl;
+    state.lastParsedUrl = cleanUrl;
+  }
+  if (storeName) $('wishStoreInput').value = storeName;
+  if (title) {
+    $('wishTitleInput').value = title;
+    const [w1, w2] = buildSpatialWatermark(title, storeName);
+    $('wishWatermarkInput').value = `${w1} ${w2}`;
+  }
+  if (hasPrice) $('wishPriceInput').value = String(Math.round(priceNum));
+  $('wishCurrencyInput').value = currency;
+  if (payload.description) $('wishNoteInput').value = String(payload.description).trim();
+
+  const box = $('parseStatusBox');
+  box.textContent = `📌 Загружено с открытой вкладки (${storeName || 'сайт'}): проверьте поля и нажмите «Сохранить в вишлист».`;
+  box.className = 'parse-status is-success';
+
+  if (imageUrl) {
+    $('wishImageInput').value = imageUrl;
+    updateEditorSpatialPreview();
+    if ($('autoCutoutCheck').checked) {
+      box.textContent = '📌 Данные загружены с вкладки! Пробую вырезать белый фон у фото...';
+      const cutOk = await attemptRemoteCutout(imageUrl);
+      box.textContent = cutOk
+        ? '✨ Товар, точная цена и вырезанное фото готовы! Нажмите «Сохранить в вишлист».'
+        : `📌 Загружено с вкладки (${storeName || 'сайт'})! Нажмите «Сохранить в вишлист».`;
+      box.className = 'parse-status is-success';
+    }
+  } else {
+    updateEditorSpatialPreview();
+  }
+}
+
+async function applyPendingPrefillIfReady() {
+  if (!state.pendingPrefill) return;
+  if (state.mode === 'github' || state.mode === 'draft') {
+    const payload = state.pendingPrefill;
+    state.pendingPrefill = null;
+    renderAdminChrome();
+    await fillFormFromPrefill(payload);
+  } else {
+    renderAdminChrome();
+    openModal('adminModal');
+  }
+}
+
+function capturePrefillFromHash() {
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#prefill=')) return;
+  try {
+    const rawJson = decodeURIComponent(hash.slice('#prefill='.length));
+    const parsed = JSON.parse(rawJson);
+    if (parsed && typeof parsed === 'object') {
+      state.pendingPrefill = parsed;
+    }
+  } catch {
+    showToast('Не удалось прочитать данные закладки');
+  }
+  history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 
 function renderAll() {
@@ -1522,13 +1617,15 @@ function bindEvents() {
     await refreshReservations();
     renderAll();
     showToast(`Подключено к ${owner}/${repo}!`);
+    await applyPendingPrefillIfReady();
   });
 
-  $('enterDraftModeBtn').addEventListener('click', () => {
+  $('enterDraftModeBtn').addEventListener('click', async () => {
     state.mode = 'draft';
     saveDraftToStorage(state.data);
     renderAll();
     showToast('Открыт режим локального черновика');
+    await applyPendingPrefillIfReady();
   });
 
   $('logoutAdminBtn').addEventListener('click', () => {
@@ -1557,6 +1654,26 @@ function bindEvents() {
 
   document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchAdminTab(btn.dataset.adminTab));
+  });
+
+  $('bookmarkletLink')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    showToast('Перетащите эту кнопку на панель закладок браузера (Ctrl+Shift+B)!');
+  });
+
+  $('copyBookmarkletBtn')?.addEventListener('click', async () => {
+    const code = buildBookmarkletCode(window.location.href);
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('Код закладки скопирован! Создайте закладку в браузере и вставьте в поле URL.');
+    } catch {
+      showToast('Перетащите зелёную кнопку на панель закладок');
+    }
+  });
+
+  window.addEventListener('hashchange', async () => {
+    capturePrefillFromHash();
+    await applyPendingPrefillIfReady();
   });
 
   $('parseUrlBtn').addEventListener('click', () => runUrlRecognition(true));
@@ -1818,6 +1935,7 @@ function bindEvents() {
 
 function init() {
   initTheme();
+  capturePrefillFromHash();
   bindEvents();
   loadInitialData();
 

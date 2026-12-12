@@ -1305,6 +1305,55 @@ body {
   gap: 10px;
 }
 
+.bookmarklet-box {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(66, 184, 131, 0.14), rgba(240, 178, 79, 0.1));
+  border: 1px solid rgba(66, 184, 131, 0.34);
+  margin-bottom: 16px;
+}
+
+.bookmarklet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bookmarklet-head > div:first-child {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bookmarklet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bookmarklet-drag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: var(--radius-pill);
+  background: var(--pine);
+  color: #fff;
+  text-decoration: none;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: grab;
+  box-shadow: 0 8px 18px rgba(44, 107, 87, 0.35);
+}
+
+.bookmarklet-drag-pill:active {
+  cursor: grabbing;
+}
+
 .field-label-strong {
   font-size: 0.9rem;
   font-weight: 700;
