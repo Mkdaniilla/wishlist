@@ -83,6 +83,7 @@ const state = {
   selectedOccasionsInForm: [],
   activeModal: null,
   activeSlideIndex: 0,
+  isProgrammaticScrollUntil: 0,
   lastParsedUrl: '',
   currentImageIsCutout: false,
   slideObserver: null,
@@ -706,6 +707,7 @@ function setupSlideObserver() {
 
   state.slideObserver = new IntersectionObserver(
     (entries) => {
+      if (Date.now() < state.isProgrammaticScrollUntil) return;
       for (const entry of entries) {
         if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
           const idx = Number(entry.target.dataset.slideIndex || 0);
@@ -728,6 +730,14 @@ function scrollToSlide(index) {
   const slides = feed.querySelectorAll('.spatial-slide');
   if (slides.length === 0) return;
   const clamped = Math.max(0, Math.min(slides.length - 1, index));
+  state.activeSlideIndex = clamped;
+  state.isProgrammaticScrollUntil = Date.now() + 580;
+  slides.forEach((s, sIdx) => {
+    if (sIdx === clamped) s.classList.add('is-visible');
+  });
+  document.querySelectorAll('.rail-dot').forEach((dot, dIdx) => {
+    dot.classList.toggle('active', dIdx === clamped);
+  });
   slides[clamped]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1365,6 +1375,41 @@ function bindEvents() {
       scrollToSlide(state.activeSlideIndex - 1);
     }
   });
+
+  // Smooth mouse-wheel & trackpad slide switching (fixes Windows notched wheel snap-back)
+  let wheelLocked = false;
+  let wheelDeltaAcc = 0;
+  let wheelResetTimer = null;
+
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      if (state.activeModal) return;
+      if (e.target.closest('.modal-card, .topbar-occasions, .rail-dots')) return;
+      const slides = $('spatialFeed').querySelectorAll('.spatial-slide');
+      if (slides.length <= 1) return;
+
+      e.preventDefault();
+      if (wheelLocked) return;
+
+      wheelDeltaAcc += e.deltaY;
+      clearTimeout(wheelResetTimer);
+      wheelResetTimer = setTimeout(() => {
+        wheelDeltaAcc = 0;
+      }, 140);
+
+      if (Math.abs(wheelDeltaAcc) >= 24) {
+        const dir = wheelDeltaAcc > 0 ? 1 : -1;
+        wheelDeltaAcc = 0;
+        wheelLocked = true;
+        scrollToSlide(state.activeSlideIndex + dir);
+        setTimeout(() => {
+          wheelLocked = false;
+        }, 520);
+      }
+    },
+    { passive: false }
+  );
 
   // GitHub Auth
   $('githubAuthForm').addEventListener('submit', async (e) => {
