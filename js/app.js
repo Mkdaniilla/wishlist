@@ -262,8 +262,8 @@ async function loadInitialData() {
   }
 
   try {
-    const res = await fetch(`./data/wishes.json?v=${Math.floor(Date.now() / 30000)}`, {
-      cache: 'no-cache',
+    const res = await fetch(`./data/wishes.json?v=${Date.now()}`, {
+      cache: 'no-store',
     });
     if (res.ok) {
       const json = await res.json();
