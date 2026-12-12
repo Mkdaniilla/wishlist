@@ -463,7 +463,35 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.card-top-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.card-status-pill.is-mine {
+  background: rgba(66, 184, 131, 0.28);
+  border: 1px solid rgba(114, 224, 173, 0.5);
+  color: #fff;
+}
+
+.card-status-pill.is-taken {
+  background: rgba(240, 178, 79, 0.24);
+  border: 1px solid rgba(240, 178, 79, 0.45);
+  color: #fff;
 }
 
 .card-priority-pill {
@@ -511,71 +539,70 @@ body {
 }
 
 .glass-title {
-  margin: 0 0 6px;
-  font-size: clamp(1.45rem, 2.2vw, 1.9rem);
+  margin: 0 0 12px;
+  font-size: clamp(1.42rem, 2.15vw, 1.85rem);
   font-weight: 700;
-  line-height: 1.18;
+  line-height: 1.2;
   letter-spacing: -0.02em;
 }
 
-.glass-price {
-  margin: 0 0 14px;
-  font-size: 1.2rem;
+.glass-price-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.glass-price-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 7px 15px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(240, 178, 79, 0.16));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 20px rgba(15, 10, 6, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+
+.price-num {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.price-curr {
+  font-size: 1.08rem;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.92);
+  color: #ffd584;
+}
+
+.glass-store-meta {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .glass-price.no-price {
+  margin: 0;
   font-size: 0.92rem;
   color: var(--text-dim);
 }
 
 .glass-desc {
-  margin: 0 0 18px;
-  font-size: 0.9rem;
-  line-height: 1.5;
-  color: var(--text-muted);
+  margin: 0 0 22px;
+  font-size: 0.93rem;
+  line-height: 1.56;
+  color: rgba(247, 245, 242, 0.84);
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* Spec / Tag Matrix (mirroring size matrix from reference) */
-.glass-specs-matrix {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 22px;
-}
-
-.glass-chip {
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.glass-chip.is-highlighted {
-  background: rgba(255, 255, 255, 0.28);
-  border-color: rgba(255, 255, 255, 0.48);
-  color: #fff;
-  font-weight: 700;
-}
-
-.glass-chip.is-mine {
-  background: rgba(66, 184, 131, 0.28);
-  border-color: rgba(66, 184, 131, 0.65);
-  color: #fff;
-}
-
-.glass-chip.is-taken {
-  background: rgba(240, 178, 79, 0.24);
-  border-color: rgba(240, 178, 79, 0.5);
-  color: #fff;
 }
 
 /* Sleek Dark Pill CTA ("ADD TO BAG" aesthetic) */
@@ -1047,8 +1074,19 @@ body {
   font-size: 0.82rem;
   color: var(--text-muted);
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+.overview-price-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffd584;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Admin Form & Controls */

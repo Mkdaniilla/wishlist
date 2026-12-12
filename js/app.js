@@ -121,13 +121,20 @@ function getOccasionIcon(name) {
   return '🎁';
 }
 
-function formatPrice(price, currency) {
+function formatPriceParts(price, currency) {
   if (price === null || price === undefined || price === '' || Number.isNaN(Number(price))) {
     return null;
   }
   const num = Math.round(Number(price));
-  const formatted = new Intl.NumberFormat('ru-RU').format(num);
-  return `${formatted} ${currency || state.data.profile.currency || '₽'}`;
+  return {
+    num: new Intl.NumberFormat('ru-RU').format(num),
+    curr: currency || state.data.profile.currency || '₽',
+  };
+}
+
+function formatPrice(price, currency) {
+  const parts = formatPriceParts(price, currency);
+  return parts ? `${parts.num} ${parts.curr}` : null;
 }
 
 function getWishAvailability(wish) {
@@ -520,43 +527,32 @@ function renderSpatialFeed() {
     .map((wish, idx) => {
       const avail = getWishAvailability(wish);
       const priority = PRIORITY_META[wish.priority || 'medium'] || PRIORITY_META.medium;
-      const priceStr = formatPrice(wish.price, wish.currency);
+      const priceParts = formatPriceParts(wish.price, wish.currency);
       const safeImage = normalizeImagePath(wish.image);
       const safeLink = isSafeHttpUrl(wish.url) ? wish.url : '';
-      const storeLabel = wish.store || (safeLink ? detectStoreInfo(safeLink).name : 'Подарок');
+      const storeLabel = wish.store || (safeLink ? detectStoreInfo(safeLink).name : '');
       const [wmTop, wmBottom] = getWatermarkPair(wish);
       const cutout = isCutoutImage(wish);
 
-      const specs = [];
-      if (storeLabel) specs.push({ label: storeLabel, active: true });
-      for (const occ of wish.occasions || []) {
-        specs.push({ label: `${getOccasionIcon(occ)} ${occ}`, active: false });
-      }
-      if (Array.isArray(wish.specs)) {
-        for (const sp of wish.specs) {
-          specs.push({ label: sp, active: false });
-        }
-      }
-
-      let statusChip = '<span class="glass-chip">🟢 Свободно</span>';
+      let topStatusHtml = '';
       let ctaHtml = `<button type="button" class="cta-pill-dark" data-reserve-wish="${escapeHtml(
         wish.id
       )}">🎁 Я ПОДАРЮ · ЗАБРОНИРОВАТЬ</button>`;
       let takenBadgeHtml = '';
 
       if (avail.isGifted) {
-        statusChip = '<span class="glass-chip is-taken">🎁 Уже подарили</span>';
+        topStatusHtml = '<span class="card-status-pill is-taken">🎁 Подарено</span>';
         ctaHtml =
           '<button type="button" class="cta-pill-dark is-taken" disabled>🎁 УЖЕ ПОДАРЕНО</button>';
         takenBadgeHtml = '<div class="taken-floating-badge">🎁 Уже подарили</div>';
       } else if (avail.isReservedByMe) {
-        statusChip = '<span class="glass-chip is-mine">✅ Ваша бронь</span>';
+        topStatusHtml = '<span class="card-status-pill is-mine">✅ Ваша бронь</span>';
         ctaHtml = `<button type="button" class="cta-pill-dark is-mine" data-unreserve-wish="${escapeHtml(
           wish.id
         )}">✅ ВЫ ЗАБРОНИРОВАЛИ · ОТМЕНИТЬ</button>`;
         takenBadgeHtml = '<div class="taken-floating-badge">✅ Вы забронировали</div>';
       } else if (avail.isTaken) {
-        statusChip = '<span class="glass-chip is-taken">🎀 Забронировано</span>';
+        topStatusHtml = '<span class="card-status-pill is-taken">🎀 Занято</span>';
         ctaHtml =
           '<button type="button" class="cta-pill-dark is-taken" disabled>🎀 ЗАБРОНИРОВАНО</button>';
         takenBadgeHtml = '<div class="taken-floating-badge">🎀 Забронировано</div>';
@@ -566,7 +562,7 @@ function renderSpatialFeed() {
         ? `<div class="floating-product-wrap ${cutout ? 'is-cutout' : 'is-framed'}">
              <img class="floating-product-img" src="${escapeHtml(safeImage)}" data-media-src="${escapeHtml(
                safeImage
-             )}" data-store="${escapeHtml(storeLabel)}" alt="${escapeHtml(
+             )}" data-store="${escapeHtml(storeLabel || 'Подарок')}" alt="${escapeHtml(
                wish.title
              )}" loading="lazy" referrerpolicy="no-referrer" />
            </div>`
@@ -588,7 +584,10 @@ function renderSpatialFeed() {
           <div class="slide-stage-grid">
             <article class="glass-product-card">
               <div class="card-top-bar">
-                <span class="card-priority-pill ${priority.cls}">${priority.label}</span>
+                <div class="card-top-pills">
+                  <span class="card-priority-pill ${priority.cls}">${priority.label}</span>
+                  ${topStatusHtml}
+                </div>
                 <div class="card-top-icons">
                   ${
                     isEditor
@@ -608,27 +607,24 @@ function renderSpatialFeed() {
               </div>
 
               <h1 class="glass-title">${escapeHtml(wish.title)}</h1>
-              <p class="glass-price ${priceStr ? '' : 'no-price'}">${
-                priceStr ? escapeHtml(priceStr) : 'Цена указана в магазине'
-              }</p>
+
+              <div class="glass-price-row">
+                ${
+                  priceParts
+                    ? `<div class="glass-price-pill">
+                         <span class="price-num">${escapeHtml(priceParts.num)}</span>
+                         <span class="price-curr">${escapeHtml(priceParts.curr)}</span>
+                       </div>`
+                    : '<span class="glass-price no-price">Цена по ссылке</span>'
+                }
+                ${storeLabel ? `<span class="glass-store-meta">${escapeHtml(storeLabel)}</span>` : ''}
+              </div>
 
               ${
                 wish.note || wish.description
                   ? `<p class="glass-desc">${escapeHtml(wish.note || wish.description)}</p>`
                   : `<p class="glass-desc">Идея из моего личного вишлиста. Можно анонимно забронировать в один клик, чтобы подарок не повторился.</p>`
               }
-
-              <div class="glass-specs-matrix">
-                ${specs
-                  .map(
-                    (s) =>
-                      `<span class="glass-chip ${s.active ? 'is-highlighted' : ''}">${escapeHtml(
-                        s.label
-                      )}</span>`
-                  )
-                  .join('')}
-                ${statusChip}
-              </div>
 
               ${ctaHtml}
 
@@ -637,7 +633,7 @@ function renderSpatialFeed() {
                   ? `<a href="${escapeHtml(
                       safeLink
                     )}" target="_blank" rel="noopener noreferrer" class="card-secondary-link">Открыть товар на ${escapeHtml(
-                      storeLabel
+                      storeLabel || 'сайте магазина'
                     )} ↗</a>`
                   : ''
               }
@@ -782,7 +778,7 @@ function renderOverviewModal() {
           <div class="overview-card-body">
             <div class="overview-card-title">${escapeHtml(wish.title)}</div>
             <div class="overview-card-meta">
-              <span>${escapeHtml(priceStr)}</span>
+              <span class="overview-price-pill">${escapeHtml(priceStr)}</span>
               <span>${avail.isGifted ? '🎁 Подарено' : avail.isTaken ? '🎀 Занято' : '🟢 Свободно'}</span>
             </div>
           </div>
