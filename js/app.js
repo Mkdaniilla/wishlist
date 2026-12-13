@@ -1039,6 +1039,9 @@ function openModal(modalId) {
 function closeModal(modalId) {
   $(modalId).classList.add('hidden');
   if (state.activeModal === modalId) state.activeModal = null;
+  if (modalId === 'adminModal' && state.editingId) {
+    resetWishForm();
+  }
 }
 
 async function handleReserveAction(wishId) {
@@ -1111,6 +1114,7 @@ function resetWishForm() {
   $('wishStatusInput').value = 'available';
   $('wishFormHeading').textContent = '✨ Добавить подарок по ссылке';
   $('saveWishBtn').textContent = '💾 Сохранить в вишлист';
+  $('saveAsNewBtn')?.classList.add('hidden');
   $('cancelEditBtn').classList.add('hidden');
   $('parseStatusBox').classList.add('hidden');
   $('wishFormFeedback').classList.add('hidden');
@@ -1128,6 +1132,7 @@ function startEditingWish(wishId) {
   state.currentImageIsCutout = Boolean(wish.isCutout);
   $('wishFormHeading').textContent = '✏️ Редактировать подарок';
   $('saveWishBtn').textContent = '💾 Обновить подарок';
+  $('saveAsNewBtn')?.classList.remove('hidden');
   $('cancelEditBtn').classList.remove('hidden');
 
   $('wishUrlInput').value = wish.url || '';
@@ -1759,6 +1764,10 @@ function bindEvents() {
   });
 
   $('cancelEditBtn').addEventListener('click', resetWishForm);
+  $('saveAsNewBtn')?.addEventListener('click', () => {
+    state.editingId = null;
+    $('wishForm').requestSubmit();
+  });
 
   $('wishForm').addEventListener('submit', async (e) => {
     e.preventDefault();

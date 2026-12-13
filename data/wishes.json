@@ -22,6 +22,26 @@
   },
   "wishes": [
     {
+      "id": "w_ufo_helmet",
+      "title": "Велошлем UFO Helmet Defcon-Three Black White And Green, (HE15003#KAL/XL)",
+      "url": "https://market.yandex.ru/card/veloshlem-ufo-helmet-defcon-three-black-white-and-green-he15003kalxl/6111799414?do-waremd5=7UkrlyxIbmqCziGhvkhjHA&nid=64914715&ogV=420&bnplSelectedPlan=4",
+      "price": 6917,
+      "currency": "₽",
+      "store": "Яндекс Маркет",
+      "image": "https://avatars.mds.yandex.net/get-mpic/21692005/pic4c7d0e87f39d5145b8149598f8420e31/600x800",
+      "isCutout": false,
+      "watermark": "UFO HELMET",
+      "specs": [],
+      "occasions": [
+        "Книги и хобби",
+        "День рождения"
+      ],
+      "priority": "high",
+      "status": "gifted",
+      "note": "Защитный велошлем UFO Helmet Defcon-Three (HE15003#KAL/XL, размер XL).",
+      "createdAt": "2026-12-13T08:42:12.000Z"
+    },
+    {
       "id": "w_ztto_jt906_pedals",
       "title": "Велосипедные педали ZTTO JT906 нейлоновые синие (9/16\")",
       "url": "https://market.yandex.ru/card/velosipednyye-pedali-ztto-jt906-neylonovyye-siniye-para-916-dyuyma/247065741592285184?do-waremd5=d-muxOWP_WDPxQIXk_w-yw&nid=65460214&ogV=418&bnplSelectedPlan=4",
@@ -49,14 +69,14 @@
     },
     {
       "id": "w_ssy_chest_mount",
-      "title": "Велошлем UFO Helmet Defcon-Three Black White And Green, (HE15003#KAL/XL)",
-      "url": "https://market.yandex.ru/card/veloshlem-ufo-helmet-defcon-three-black-white-and-green-he15003kalxl/6111799414?do-waremd5=7UkrlyxIbmqCziGhvkhjHA&nid=64914715&ogV=420&bnplSelectedPlan=4",
-      "price": 6917,
+      "title": "Крепление телефона на грудь SSY",
+      "url": "https://market.yandex.ru/card/krepleniye-telefona-na-grud-ssy/5736015637?do-waremd5=HN4Hu3_10qGxMl5aquDfwA&nid=70312556&ogV=418&bnplSelectedPlan=4",
+      "price": 485,
       "currency": "₽",
       "store": "Яндекс Маркет",
-      "image": "https://avatars.mds.yandex.net/get-mpic/21692005/pic4c7d0e87f39d5145b8149598f8420e31/600x800",
-      "isCutout": false,
-      "watermark": "UFO HELMET",
+      "image": "assets/uploads/ssy-chest-mount.webp",
+      "isCutout": true,
+      "watermark": "SSY MOUNT",
       "specs": [
         "Нагрудное",
         "Для смартфона",
