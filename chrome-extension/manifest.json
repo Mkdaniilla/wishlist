@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Вишлист Даниила — Автопарсер ссылок",
+  "version": "1.0.0",
+  "description": "Автоматически подгружает название, реальную цену и фото товара из ссылок Яндекс Маркета, Ozon, Wildberries и других магазинов прямо в ваш вишлист.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mkdaniilla.github.io/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "Добавить открытый товар в вишлист"
+  }
+}

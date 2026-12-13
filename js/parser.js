@@ -186,8 +186,11 @@ export function buildSpatialWatermark(title, store = '') {
     .split(/\s+/)
     .filter((w) => w.length >= 2);
 
+  const generic = new Set(['BLACK', 'WHITE', 'BLUE', 'RED', 'GREEN', 'PINK', 'GOLD', 'SILVER', 'GRAY', 'GREY', 'ONE', 'TWO', 'THREE']);
   // Prefer crisp brand/model tokens (Latin or alphanumeric) if present, else clean short words
-  const brandTokens = words.filter((w) => /^[A-Za-z0-9-]+$/.test(w) && w.length <= 12);
+  const brandTokens = words.filter(
+    (w) => /^[A-Za-z0-9-]+$/.test(w) && w.length <= 12 && !generic.has(w.toUpperCase())
+  );
   if (brandTokens.length >= 2) {
     return [brandTokens[0].toUpperCase(), brandTokens[1].toUpperCase()];
   }
@@ -217,12 +220,22 @@ const LATIN_KEEP_WORDS = new Set([
   'new', 'balance', 'asics', 'zara', 'uniqlo', 'lego', 'steam', 'nintendo',
   'switch', 'playstation', 'xbox', 'jbl', 'marshall', 'bose', 'sennheiser',
   'logitech', 'razer', 'keychron', 'delonghi', 'tefal', 'braun', 'garmin',
-  'ztto', 'giyo', 'ssy', 'shimano', 'sram', 'rockshox', 'pro', 'max', 'mini',
-  'plus', 'ultra', 'air', 'lite', 'neo', 'se', 'usb', 'type', 'wifi',
-  'bluetooth', 'ssd', 'hdd', 'led', 'rgb', 'oled', 'qled', 'hdr', 'smart',
-  'home', 'kit', 'set', 'black', 'white', 'blue', 'red', 'green', 'pink',
-  'gold', 'silver', 'gray', 'grey', 'av', 'fv', 'gp', 'mtb', 'bmx',
+  'ztto', 'giyo', 'ssy', 'ufo', 'helmet', 'fox', 'giro', 'bell', 'poc', 'leatt',
+  'shimano', 'sram', 'rockshox', 'pro', 'max', 'mini', 'plus', 'ultra', 'air',
+  'lite', 'neo', 'se', 'usb', 'type', 'wifi', 'bluetooth', 'ssd', 'hdd',
+  'led', 'rgb', 'oled', 'qled', 'hdr', 'smart', 'home', 'kit', 'set', 'black',
+  'white', 'blue', 'red', 'green', 'pink', 'gold', 'silver', 'gray', 'grey',
+  'av', 'fv', 'gp', 'mtb', 'bmx', 'enduro', 'trail', 'one', 'two', 'three',
 ]);
+
+function looksEnglishOrBrand(lower) {
+  if (/[wq]/.test(lower)) return true;
+  if (/th|ee|oo|ea|ph|gh|ck|wh|qu/.test(lower)) return true;
+  // Bare 'c' outside 'ch'/'sch' is never produced by Russian URL transliteration
+  const withoutCh = lower.replace(/s?ch/g, '');
+  if (withoutCh.includes('c')) return true;
+  return false;
+}
 
 function translitRussianWord(word) {
   const lower = word.toLowerCase();
@@ -234,12 +247,11 @@ function translitRussianWord(word) {
     return word.toUpperCase();
   }
   if (LATIN_KEEP_WORDS.has(lower)) {
-    return lower.length <= 4 && !/^(new|red|air|max|pro|mini|plus|blue|pink|gold|gray|grey|sony|nike|puma|zara|lego|bose|asus|acer|dell|xbox|giyo)$/.test(lower)
+    return lower.length <= 3 && !/^(new|red|air|max|pro|one|two|fox|poc|av|fv|gp|set|kit|home)$/.test(lower)
       ? lower.toUpperCase()
       : lower.charAt(0).toUpperCase() + lower.slice(1);
   }
-  // If word contains 'w', 'q', or 'x' (rare in Russian translit), keep as brand/English word
-  if (/[wq]/.test(lower)) {
+  if (looksEnglishOrBrand(lower)) {
     return word.charAt(0).toUpperCase() + word.slice(1);
   }
 
@@ -682,6 +694,57 @@ async function tryHtmlViaProxies(targetUrl, customProxyUrl = '') {
   return null;
 }
 
+export function isWishlistExtensionInstalled() {
+  return typeof document !== 'undefined' && document.documentElement?.dataset?.wishlistExt === '1';
+}
+
+function parseUrlViaExtension(targetUrl, timeoutMs = 16000) {
+  return new Promise((resolve) => {
+    const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ ok: false, error: 'Таймаут чтения вкладки расширением.' });
+    }, timeoutMs);
+
+    const onMessage = (event) => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (
+        !msg ||
+        msg.source !== 'wishlist-ext' ||
+        msg.type !== 'WISHLIST_PARSE_RESULT' ||
+        msg.requestId !== requestId
+      ) {
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(msg.result || { ok: false, error: 'Пустой ответ расширения.' });
+    };
+
+    window.addEventListener('message', onMessage);
+    window.postMessage(
+      {
+        source: 'wishlist-page',
+        type: 'WISHLIST_PARSE_URL',
+        requestId,
+        url: targetUrl,
+      },
+      window.location.origin
+    );
+  });
+}
+
 /**
  * Main entry point: parses a product URL and returns best-effort metadata.
  */
@@ -719,6 +782,34 @@ export async function parseProductUrl(rawUrl, options = {}) {
     result.source = 'youtube-oembed';
     result.statusMessage = 'Распознано через YouTube';
     return result;
+  }
+
+  // If the user installed the local Chrome extension, parse via their own browser session first!
+  if (isWishlistExtensionInstalled()) {
+    const extRes = await parseUrlViaExtension(cleanUrl);
+    if (extRes?.ok && extRes.data) {
+      const d = extRes.data;
+      result.title = cleanProductTitle(d.title || '') || extractTitleFromUrlSlug(cleanUrl);
+      result.description = cleanProductDescription(d.description || '');
+      result.image = isSafeHttpUrl(d.image) ? d.image : '';
+      result.price = Number.isFinite(Number(d.price)) && Number(d.price) > 0 ? Math.round(Number(d.price)) : null;
+      result.currency = d.currency ? normalizeCurrency(d.currency) : '₽';
+      result.source = 'chrome-extension';
+      if (result.title && result.image && result.price !== null) {
+        result.statusMessage = `Отлично! Распознано с ${store.name} через расширение: название, фото и цена.`;
+      } else if (result.title) {
+        result.statusMessage = `Распознали с ${store.name} через расширение. Проверьте поля перед сохранением.`;
+      }
+      return result;
+    }
+    if (extRes?.captcha) {
+      result.blocked = true;
+      result.title = extractTitleFromUrlSlug(cleanUrl);
+      result.statusMessage =
+        extRes.error ||
+        `${store.name} запросил капчу в открывшейся вкладке — пройдите её там и нажмите «Распознать» снова.`;
+      return result;
+    }
   }
 
   // Try custom proxy (if set) first, otherwise try Microlink cleanly without noisy console CORS errors

@@ -4,6 +4,7 @@ import {
   isSafeHttpUrl,
   normalizeUrl,
   buildSpatialWatermark,
+  isWishlistExtensionInstalled,
 } from './parser.js';
 import {
   detectDefaultRepoConfig,
@@ -929,6 +930,17 @@ function renderAdminChrome() {
   if (bmLink) {
     bmLink.setAttribute('href', buildBookmarkletCode(window.location.href));
   }
+
+  const extBadge = $('extStatusBadge');
+  if (extBadge) {
+    if (isWishlistExtensionInstalled()) {
+      extBadge.innerHTML =
+        '🟢 <strong>Расширение Chrome подключено!</strong> Можете просто вставлять ссылки Яндекс Маркета, Ozon или WB прямо в поле ниже — цена и фото подгрузятся сами.';
+    } else {
+      extBadge.innerHTML =
+        'Чтобы просто вставлять ссылку в поле ниже и цена/фото подгружались сами: подключите расширение из папки <code>chrome-extension</code> в Chrome (или перетащите кнопку <strong>📌 В вишлист</strong> на панель закладок).';
+    }
+  }
 }
 
 async function fillFormFromPrefill(payload) {
@@ -1668,6 +1680,12 @@ function bindEvents() {
       showToast('Код закладки скопирован! Создайте закладку в браузере и вставьте в поле URL.');
     } catch {
       showToast('Перетащите зелёную кнопку на панель закладок');
+    }
+  });
+
+  window.addEventListener('message', (event) => {
+    if (event.source === window && event.data?.source === 'wishlist-ext' && event.data?.type === 'WISHLIST_EXT_READY') {
+      renderAdminChrome();
     }
   });
 

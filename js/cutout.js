@@ -273,27 +273,77 @@ export async function processBlobForCutout(fileOrBlob) {
   }
 }
 
+function fetchImageViaExtension(imageUrl, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined' || document.documentElement?.dataset?.wishlistExt !== '1') {
+      resolve(null);
+      return;
+    }
+    const requestId = `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(null);
+    }, timeoutMs);
+    const onMsg = (event) => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (
+        !msg ||
+        msg.source !== 'wishlist-ext' ||
+        msg.type !== 'WISHLIST_FETCH_IMAGE_RESULT' ||
+        msg.requestId !== requestId
+      ) {
+        return;
+      }
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(msg.result?.ok ? msg.result.dataUrl : null);
+    };
+    window.addEventListener('message', onMsg);
+    window.postMessage(
+      { source: 'wishlist-page', type: 'WISHLIST_FETCH_IMAGE', requestId, url: imageUrl },
+      window.location.origin
+    );
+  });
+}
+
 export async function tryCutoutRemoteImageUrl(imageUrl) {
   if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) {
     return { ok: false, reason: 'not-http' };
   }
 
-  // Use CORS-enabled image proxy directly so external shop CDNs don't spam CORS errors in console
-  const proxyUrl = `https://wsrv.nl/?url=${encodeURIComponent(imageUrl)}&output=png`;
-  try {
-    const img = await loadImageWithCors(proxyUrl, 4500);
-    const cut = removeStudioBackgroundFromImage(img);
-    if (!cut.cutoutDone) {
-      return { ok: false, reason: cut.reason || 'complex-bg' };
-    }
-    const encoded = await canvasToWebpOrPngBlob(cut.canvas);
-    return {
-      ok: true,
-      blob: encoded.blob,
-      ext: encoded.ext,
-      alreadyTransparent: cut.alreadyTransparent,
-    };
-  } catch {
-    return { ok: false, reason: 'cors-blocked' };
+  const candidates = [];
+  const extDataUrl = await fetchImageViaExtension(imageUrl);
+  if (extDataUrl) {
+    candidates.push(extDataUrl);
   }
+  candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(imageUrl)}&output=png`);
+
+  for (const candidateUrl of candidates) {
+    try {
+      const img = await loadImageWithCors(candidateUrl, 5000);
+      const cut = removeStudioBackgroundFromImage(img);
+      if (!cut.cutoutDone) {
+        return { ok: false, reason: cut.reason || 'complex-bg' };
+      }
+      const encoded = await canvasToWebpOrPngBlob(cut.canvas);
+      return {
+        ok: true,
+        blob: encoded.blob,
+        ext: encoded.ext,
+        alreadyTransparent: cut.alreadyTransparent,
+      };
+    } catch {
+      // Try next candidate
+    }
+  }
+  return { ok: false, reason: 'cors-blocked' };
 }
