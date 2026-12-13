@@ -49,14 +49,14 @@
     },
     {
       "id": "w_ssy_chest_mount",
-      "title": "Крепление телефона на грудь SSY",
-      "url": "https://market.yandex.ru/card/krepleniye-telefona-na-grud-ssy/5736015637?do-waremd5=HN4Hu3_10qGxMl5aquDfwA&nid=70312556&ogV=418&bnplSelectedPlan=4",
-      "price": 485,
+      "title": "Велошлем UFO Helmet Defcon-Three Black White And Green, (HE15003#KAL/XL)",
+      "url": "https://market.yandex.ru/card/veloshlem-ufo-helmet-defcon-three-black-white-and-green-he15003kalxl/6111799414?do-waremd5=7UkrlyxIbmqCziGhvkhjHA&nid=64914715&ogV=420&bnplSelectedPlan=4",
+      "price": 6917,
       "currency": "₽",
       "store": "Яндекс Маркет",
-      "image": "assets/uploads/ssy-chest-mount.webp",
-      "isCutout": true,
-      "watermark": "SSY MOUNT",
+      "image": "https://avatars.mds.yandex.net/get-mpic/21692005/pic4c7d0e87f39d5145b8149598f8420e31/600x800",
+      "isCutout": false,
+      "watermark": "UFO HELMET",
       "specs": [
         "Нагрудное",
         "Для смартфона",
@@ -67,7 +67,7 @@
         "Книги и хобби"
       ],
       "priority": "medium",
-      "status": "gifted",
+      "status": "available",
       "note": "Удобное нагрудное крепление для телефона — отлично подходит для съёмки велопоездок от первого лица.",
       "createdAt": "2026-12-12T00:40:00.000Z"
     },
