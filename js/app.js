@@ -1162,7 +1162,14 @@ async function persistChanges(commitMessage) {
       commitMessage,
       state.sha
     );
-    if (!res.ok) return { ok: false, error: res.error };
+    if (!res.ok) {
+      if (res.conflict && res.remoteData) {
+        state.data = mergeDataWithDefaults(res.remoteData);
+        state.sha = res.remoteSha;
+        renderAll();
+      }
+      return { ok: false, error: res.error };
+    }
     state.sha = res.sha;
     return { ok: true };
   }
@@ -1357,9 +1364,17 @@ function bindEvents() {
     openModal('overviewModal');
   });
 
-  const openAdmin = () => {
+  const openAdmin = async () => {
     renderAdminChrome();
     openModal('adminModal');
+    if (state.mode === 'github' && !state.editingId) {
+      const remote = await fetchWishesFromGitHub({ ...state.repoConfig, token: state.token });
+      if (remote.ok && remote.data && remote.sha && remote.sha !== state.sha) {
+        state.data = mergeDataWithDefaults(remote.data);
+        state.sha = remote.sha;
+        renderAll();
+      }
+    }
   };
 
   $('openAdminBtn').addEventListener('click', openAdmin);

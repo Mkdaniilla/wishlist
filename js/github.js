@@ -237,12 +237,16 @@ export async function saveWishesToGitHub(config, wishlistData, message = 'Update
 
   let res = await putFile(payload);
 
-  // Retry once if SHA became stale
+  // Never blindly overwrite newer remote commits on 409; return fresh remote state so UI syncs safely
   if (res.status === 409) {
     const fresh = await fetchWishesFromGitHub(config);
-    if (fresh.ok && fresh.sha) {
-      res = await putFile({ ...payload, sha: fresh.sha });
-    }
+    return {
+      ok: false,
+      conflict: true,
+      remoteData: fresh.ok ? fresh.data : null,
+      remoteSha: fresh.ok ? fresh.sha : null,
+      error: 'На GitHub уже есть более свежие изменения — список обновлён, повторите действие.',
+    };
   }
 
   if (!res.ok) {
