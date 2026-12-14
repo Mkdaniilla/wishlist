@@ -675,6 +675,10 @@ body {
   cursor: default;
 }
 
+.glass-desc.reserved-description {
+  margin: 14px 0 0;
+}
+
 .reservation-note {
   text-align: center;
   margin: 10px 0 0;
@@ -876,7 +880,24 @@ body {
 }
 
 .spatial-slide.is-taken .floating-product-img {
-  filter: grayscale(45%) opacity(0.85);
+  filter: grayscale(1) brightness(0.48);
+}
+
+.spatial-slide.is-taken .glass-product-card {
+  background: rgba(10, 21, 26, 0.92);
+}
+
+.spatial-slide.is-taken .glass-title,
+.spatial-slide.is-taken .glass-price-row {
+  opacity: 0.68;
+}
+
+.overview-card.is-mine {
+  border-color: #72dfad;
+}
+
+.rail-dot.is-mine:not(.active) {
+  background: #72dfad;
 }
 
 .taken-floating-badge {

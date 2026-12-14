@@ -144,7 +144,24 @@ export async function fetchReservedWishIds(profile) {
   };
 }
 
+// Check browser storage before creating a shared reservation that needs a local key.
+function canStoreCancellationKey(wishId) {
+  const probe = MY_TOKENS_KEY + ':check';
+  try {
+    const value = '0'.repeat(wishId.length + 64);
+    localStorage.setItem(probe, value);
+    const readable = localStorage.getItem(probe) === value;
+    localStorage.removeItem(probe);
+    return readable;
+  } catch {
+    return false;
+  }
+}
+
 export async function reserveWishAnonymously(wishId, profile) {
+  if (!canStoreCancellationKey(wishId)) {
+    return { ok: false, error: 'Бронь не создана. Разрешите браузеру сохранять данные сайта для отмены брони.' };
+  }
   const provider = getReservationProvider(profile);
   const cancelToken = generateToken();
 

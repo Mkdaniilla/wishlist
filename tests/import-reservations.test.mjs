@@ -39,6 +39,7 @@ test('only the original browser can send a cancellation with the matching key', 
   globalThis.localStorage = {
     getItem(key) { return storage.get(key); },
     setItem(key, value) { storage.set(key, value); },
+    removeItem(key) { storage.delete(key); },
   };
   t.after(() => { delete globalThis.window; delete globalThis.localStorage; });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -65,4 +66,16 @@ test('only the original browser can send a cancellation with the matching key', 
   assert.ok((await unreserveWishAnonymously('a', profile)).ok);
   assert.equal(cancelRequests, 1);
   assert.equal(reserved, null);
+});
+
+test('a browser without storage cannot create a reservation it cannot cancel', async t => {
+  globalThis.localStorage = { setItem() { throw new Error('Unavailable'); } };
+  t.after(() => { delete globalThis.localStorage; });
+  const request = t.mock.method(globalThis, 'fetch', () => new Response(null, { status: 201 }));
+  const result = await reserveWishAnonymously('gift', {
+    supabaseUrl: 'https://db.invalid', supabaseAnonKey: crypto.randomUUID(),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Бронь не создана/);
+  assert.equal(request.mock.callCount(), 0);
 });

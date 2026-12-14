@@ -26,7 +26,7 @@ import {
   unreserveWishAnonymously,
   getMyReserveToken,
   getReservationProvider,
-} from './reservations.js?v=20261214d';
+} from './reservations.js?v=20261214h';
 import { processBlobForCutout, tryCutoutRemoteImageUrl } from './cutout.js';
 import { buildBookmarkletCode } from './bookmarklet.js';
 
@@ -149,7 +149,8 @@ function getWishAvailability(wish) {
   const isAnonReserved = state.reservationsReady && state.reservedIds.has(wish.id);
   const isReservedByMe = !isGifted && isAnonReserved && Boolean(getMyReserveToken(wish.id));
   const isTaken = isGifted || isOwnerReserved || isAnonReserved;
-  return { isGifted, isOwnerReserved, isAnonReserved, isReservedByMe, isTaken, isUnknown };
+  const cardClass = isReservedByMe ? 'is-mine' : isTaken ? 'is-taken' : '';
+  return { isGifted, isOwnerReserved, isAnonReserved, isReservedByMe, isTaken, isUnknown, cardClass };
 }
 
 function isCutoutImage(wish) {
@@ -544,10 +545,10 @@ function renderWelcomeSlide(isFilteredEmpty = false) {
   `;
 }
 
-// The overview retains unavailable cards. The default carousel only offers free gifts.
+// Keep booked gifts in place so the person who reserved one can cancel it here.
 function getFeedWishes() {
   const wishes = getFilteredWishes();
-  return state.filters.status === 'all' ? wishes.filter(w => !getWishAvailability(w).isTaken) : wishes;
+  return state.filters.status === 'all' ? wishes.filter(w => w.status !== 'gifted') : wishes;
 }
 
 function renderSpatialFeed() {
@@ -606,13 +607,11 @@ function renderSpatialFeed() {
         topStatusHtml = '<span class="card-status-pill is-mine">✅ Ваша бронь</span>';
         ctaHtml = `<button type="button" class="cta-pill-dark is-mine" data-unreserve-wish="${escapeHtml(
           wish.id
-        )}">✅ ВЫ ЗАБРОНИРОВАЛИ · ОТМЕНИТЬ</button>`;
-        takenBadgeHtml = '<div class="taken-floating-badge">✅ Вы забронировали</div>';
+        )}">Снять бронь</button>`;
       } else if (avail.isTaken) {
-        topStatusHtml = '<span class="card-status-pill is-taken">🎀 Занято</span>';
+        topStatusHtml = '<span class="card-status-pill is-taken">Забронировано</span>';
         ctaHtml =
-          '<button type="button" class="cta-pill-dark is-taken" disabled>🎀 ЗАБРОНИРОВАНО</button>';
-        takenBadgeHtml = '<div class="taken-floating-badge">🎀 Забронировано</div>';
+          '<button type="button" class="cta-pill-dark is-taken" disabled>Забронировано</button>';
       }
 
       const productMediaHtml = safeImage
@@ -636,14 +635,13 @@ function renderSpatialFeed() {
 
       return `
         <section class="spatial-slide ${idx === safeActive ? 'is-active' : ''} ${
-          avail.isTaken ? 'is-taken' : ''
+          avail.cardClass
         }" data-slide-index="${idx}" data-wish-id="${escapeHtml(wish.id)}">
           <div class="slide-stage-grid">
             <article class="glass-product-card">
               <div class="card-top-bar">
                 <div class="card-top-pills">
-                  <span class="card-priority-pill ${priority.cls}">${priority.label}</span>
-                  ${topStatusHtml}
+                  ${topStatusHtml || `<span class="card-priority-pill ${priority.cls}">${priority.label}</span>`}
                 </div>
                 <div class="card-top-icons">
                   ${state.mode === 'draft' ? '' : `<button type="button" class="circle-icon-btn" data-share-gift="${escapeHtml(wish.id)}" title="Скопировать ссылку на подарок" aria-label="Скопировать ссылку на подарок">
@@ -683,13 +681,13 @@ function renderSpatialFeed() {
               </div>
 
               ${
-                wish.note || wish.description
+                avail.isTaken ? '' : wish.note || wish.description
                   ? `<p class="glass-desc">${escapeHtml(wish.note || wish.description)}</p>`
                   : `<p class="glass-desc">Идея из моего личного вишлиста. Можно анонимно забронировать в один клик, чтобы подарок не повторился.</p>`
               }
 
               ${ctaHtml}
-              ${avail.isReservedByMe ? '<p class="reservation-note">Снять бронь можно только в этом браузере. Не очищайте данные сайта.</p>' : ''}
+              ${avail.isReservedByMe ? '<p class="reservation-note">Отменить бронь можно в этом браузере.</p>' : ''}
 
               ${
                 safeLink
@@ -700,6 +698,8 @@ function renderSpatialFeed() {
                     )} ↗</a>`
                   : ''
               }
+              ${avail.isReservedByMe && (wish.note || wish.description)
+                ? `<p class="glass-desc reserved-description">${escapeHtml(wish.note || wish.description)}</p>` : ''}
             </article>
 
             <div class="spatial-product-stage">
@@ -731,7 +731,7 @@ function renderSpatialFeed() {
       .map((wish, idx) => {
         const avail = getWishAvailability(wish);
         return `<button type="button" class="rail-dot ${idx === safeActive ? 'active' : ''} ${
-          avail.isTaken ? 'is-taken' : ''
+          avail.cardClass
         }" data-jump-slide="${idx}" title="${escapeHtml(wish.title)}" aria-label="${escapeHtml(
           wish.title
         )}"></button>`;
@@ -837,7 +837,7 @@ function renderOverviewModal() {
       const priceStr = formatPrice(wish.price, wish.currency) || 'Без цены';
       const safeImage = normalizeImagePath(wish.image);
       return `
-        <button type="button" class="overview-card${avail.isTaken ? ' is-taken' : ''}"
+        <button type="button" class="overview-card ${avail.cardClass}"
           data-open-wish="${escapeHtml(wish.id)}" ${avail.isTaken && !avail.isReservedByMe ? 'disabled' : ''}>
           <div class="overview-card-media">
             ${
@@ -1089,16 +1089,7 @@ function openWishById(id) {
   const wish = state.data.wishes.find(w => w.id === id);
   if (!wish) return showToast('Подарка больше нет в списке');
   const avail = getWishAvailability(wish);
-  if (avail.isTaken && !avail.isReservedByMe) {
-    showToast(avail.isGifted ? 'Этот подарок уже подарили' : 'Этот подарок уже забронирован');
-    return;
-  }
-  if (avail.isReservedByMe && state.filters.status !== 'mine') {
-    state.filters.status = 'mine';
-    $('statusFilter').value = 'mine';
-    renderSpatialFeed();
-    renderOverviewModal();
-  }
+  if (avail.isGifted && state.filters.status !== 'taken') return showToast('Этот подарок уже подарили');
   const index = getFeedWishes().findIndex(w => w.id === id);
   if (index >= 0) scrollToSlide(index);
 }
@@ -1185,11 +1176,6 @@ async function changeReservation(wishId, cancel, button) {
       if (!res.ok) showToast(res.error || 'Не удалось изменить бронь');
     } else if (cancel) {
       state.reservedIds.delete(wishId);
-      if (['mine', 'taken'].includes(state.filters.status)) {
-        state.filters.status = 'all';
-        $('statusFilter').value = 'all';
-        state.activeSlideIndex = Math.max(0, getFeedWishes().findIndex(w => w.id === wishId));
-      }
       showToast('Бронь снята');
     } else {
       state.reservedIds.add(wishId);
@@ -1199,7 +1185,7 @@ async function changeReservation(wishId, cancel, button) {
         launchConfetti();
         showToast(res.provider === 'local'
           ? 'Пробная бронь видна только в этом браузере.'
-          : 'Подарок забронирован. Для отмены откройте «Список» → «Мои брони».');
+          : 'Подарок забронирован за вами');
       }
     }
   } catch {
@@ -1207,6 +1193,13 @@ async function changeReservation(wishId, cancel, button) {
     showToast('Не удалось подтвердить статус брони. Проверьте его снова.');
   } finally {
     reservationBusy = false;
+    // A status change must not hide the active card behind the current filter.
+    const activeId = $('spatialFeed').querySelector('.is-active')?.dataset.wishId;
+    if (activeId === wishId && state.reservationsReady && state.filters.status !== 'all' &&
+        !getFilteredWishes().some(w => w.id === wishId)) {
+      state.filters.status = 'all';
+      $('statusFilter').value = 'all';
+    }
     renderReservationChanges();
   }
 }
