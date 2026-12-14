@@ -7,7 +7,7 @@ import { validCatalog } from './catalog.js';
 
 const GH_API = 'https://api.github.com';
 const DATA_PATH = 'data/wishes.json';
-const CONFIG_STORAGE_KEY = 'wishlist_gh_config_v1';
+export const OWNER_REPO = Object.freeze({ owner: 'Mkdaniilla', repo: 'wishlist', branch: 'main' });
 const TOKEN_LOCAL_KEY = 'wishlist_gh_token_local_v1';
 const TOKEN_SESSION_KEY = 'wishlist_gh_token_session_v1';
 
@@ -39,52 +39,6 @@ export function arrayBufferToBase64(buffer) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
-}
-
-export function detectDefaultRepoConfig() {
-  const saved = loadSavedRepoConfig();
-  const { hostname, pathname } = window.location;
-
-  if (hostname.endsWith('.github.io')) {
-    const owner = hostname.split('.')[0];
-    const segments = pathname.split('/').filter(Boolean);
-    const repo = segments[0] || `${owner}.github.io`;
-    return {
-      owner: saved?.owner || owner,
-      repo: saved?.repo || repo,
-      branch: saved?.branch || 'main',
-    };
-  }
-
-  return {
-    owner: saved?.owner || 'Mkdaniilla',
-    repo: saved?.repo || 'wishlist',
-    branch: saved?.branch || 'main',
-  };
-}
-
-export function loadSavedRepoConfig() {
-  try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function saveRepoConfig(config) {
-  try {
-    localStorage.setItem(
-      CONFIG_STORAGE_KEY,
-      JSON.stringify({
-        owner: config.owner?.trim() || '',
-        repo: config.repo?.trim() || '',
-        branch: config.branch?.trim() || 'main',
-      })
-    );
-  } catch {
-    // Ignore storage errors in private browsing
-  }
 }
 
 export function loadSavedToken() {
@@ -135,18 +89,23 @@ function encodeRepoPath(path) {
     .join('/');
 }
 
-export async function verifyGitHubAccess({ token, owner, repo, branch }) {
-  if (!token?.trim() || !owner?.trim() || !repo?.trim()) {
-    return { ok: false, error: 'Укажите логин владельца, репозиторий и GitHub-токен.' };
-  }
+export async function verifyGitHubAccess({ token }) {
+  if (!token?.trim()) return { ok: false, error: 'Введите токен GitHub.' };
 
+  const { owner, repo, branch } = OWNER_REPO;
+  const denied = { ok: false, error: 'Редактор доступен только владельцу вишлиста.' };
   try {
-    const res = await fetch(`${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+    const options = {
       headers: authHeaders(token),
       cache: 'no-store',
       signal: AbortSignal.timeout(12000),
-    });
+    };
+    const user = await fetch(`${GH_API}/user`, options);
+    if (!user.ok) return { ok: false, error: 'Не удалось подтвердить аккаунт. Проверьте токен GitHub.' };
+    const account = await user.json();
+    if (!Number.isSafeInteger(account.id) || account.login?.toLowerCase() !== owner.toLowerCase()) return denied;
 
+    const res = await fetch(`${GH_API}/repos/${owner}/${repo}`, options);
     if (res.status === 401) {
       return { ok: false, error: 'Неверный или истекший токен GitHub.' };
     }
@@ -158,8 +117,9 @@ export async function verifyGitHubAccess({ token, owner, repo, branch }) {
     }
 
     const repoData = await res.json();
-    const targetBranch = branch?.trim() || repoData.default_branch || 'main';
-    if (repoData.permissions && repoData.permissions.push === false) {
+    if (repoData.owner?.id !== account.id ||
+        repoData.full_name?.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return denied;
+    if (repoData.permissions?.push !== true) {
       return {
         ok: false,
         error: 'У токена только права на чтение. Нужны права Contents: Read and write.',
@@ -170,7 +130,7 @@ export async function verifyGitHubAccess({ token, owner, repo, branch }) {
       ok: true,
       owner,
       repo,
-      branch: targetBranch,
+      branch,
       fullName: repoData.full_name,
     };
   } catch {

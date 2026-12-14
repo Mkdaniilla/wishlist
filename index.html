@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261214f" />
+  <link rel="stylesheet" href="./styles.css?v=20261214g" />
 </head>
 <body>
   <!-- Fixed Spatial Architectural Room Stage -->
@@ -35,8 +35,6 @@
         <a class="brand-text" href="./" id="brandLink"><span id="topbarBrand">Даниил Михайлов</span><small id="brandCaption">Вишлист</small></a>
       </div>
 
-      <nav class="topbar-occasions" id="occasionsFilterRow" aria-label="Фильтр по поводу"></nav>
-
       <div class="topbar-actions">
         <button type="button" class="glass-btn" id="openOverviewBtn" title="Все подарки и поиск">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -48,9 +46,9 @@
         <button type="button" class="glass-btn" id="themeToggleBtn" title="Светлый / вечерний свет" aria-label="Переключить освещение">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg>
         </button>
-        <button type="button" class="glass-btn glass-btn-accent" id="openAdminBtn" title="Добавить подарок или настроить">
+        <button type="button" class="glass-btn glass-btn-accent hidden" id="openAdminBtn" title="Редактор">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg>
-          <span class="pill-label" id="adminBtnLabel">Управление</span>
+          <span class="pill-label" id="adminBtnLabel">Редактор</span>
         </button>
       </div>
     </div>
@@ -144,25 +142,8 @@
       <!-- Auth Screen -->
       <div id="adminAuthView" class="admin-auth-view">
         <form id="githubAuthForm" class="auth-panel">
-          <h3>🔑 Подключение к GitHub</h3>
-          <p class="muted-text">
-            Подарки и вырезанные фото сохраняются прямо в ваш репозиторий, а вишлист мгновенно обновляется.
-          </p>
-
-          <div class="form-row-3">
-            <label class="field">
-              <span>Владелец</span>
-              <input type="text" id="ghOwnerInput" class="input" required placeholder="Mkdaniilla" />
-            </label>
-            <label class="field">
-              <span>Репозиторий</span>
-              <input type="text" id="ghRepoInput" class="input" required placeholder="wishlist" />
-            </label>
-            <label class="field">
-              <span>Ветка</span>
-              <input type="text" id="ghBranchInput" class="input" required value="main" />
-            </label>
-          </div>
+          <h3>Вход для владельца</h3>
+          <p class="muted-text">Используйте токен владельца Mkdaniilla с правом записи в wishlist.</p>
 
           <label class="field">
             <span>GitHub Fine-grained Token (PAT)</span>
@@ -187,9 +168,6 @@
 
           <div class="auth-actions">
             <button type="submit" class="btn btn-primary" id="connectGithubBtn">Подключиться и открыть</button>
-            <button type="button" class="btn btn-outline" id="enterDraftModeBtn">
-              📝 Попробовать в черновике
-            </button>
           </div>
 
           <details class="token-guide">
@@ -380,6 +358,7 @@
             </div>
           </div>
 
+          <button type="button" class="btn btn-sm btn-outline" id="enterDraftModeBtn">Открыть локальный черновик</button>
           <button type="button" class="btn btn-sm btn-outline" id="exportJsonBtn">⬇️ Скачать wishes.json</button>
           <form id="settingsForm" class="wish-editor-card">
             <h3>⚙️ Профиль и оформление</h3>
@@ -466,6 +445,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261214f"></script>
+  <script type="module" src="./js/app.js?v=20261214g"></script>
 </body>
 </html>

@@ -232,44 +232,6 @@ body {
   text-overflow: ellipsis;
 }
 
-.topbar-occasions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 2px 0;
-}
-
-.topbar-occasions::-webkit-scrollbar {
-  display: none;
-}
-
-.occasion-pill {
-  white-space: nowrap;
-  padding: 6px 13px;
-  border-radius: var(--radius-pill);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 0.83rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.occasion-pill:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.occasion-pill.active {
-  background: #f5e6d6;
-  border-color: #f5e6d6;
-  color: #172d34;
-}
-
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -1778,8 +1740,7 @@ body {
   .spatial-product-stage { width: 72%; }
   .spatial-product-stage .table-halo-ring { width: 72%; }
 
-  .scroll-cue,
-  .topbar-occasions {
+  .scroll-cue {
     display: none;
   }
 

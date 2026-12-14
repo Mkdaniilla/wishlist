@@ -10,8 +10,7 @@ import {
   isWishlistExtensionInstalled,
 } from './parser.js?v=20261214f';
 import {
-  detectDefaultRepoConfig,
-  saveRepoConfig,
+  OWNER_REPO,
   loadSavedToken,
   saveToken,
   clearSavedToken,
@@ -20,7 +19,7 @@ import {
   saveWishesToGitHub,
   uploadImageToGitHub,
   buildRawAssetFallback,
-} from './github.js?v=20261214c';
+} from './github.js?v=20261214g';
 import {
   fetchReservedWishIds,
   reserveWishAnonymously,
@@ -72,7 +71,7 @@ const DEFAULT_DATA = {
 const state = {
   data: structuredClone(DEFAULT_DATA),
   mode: 'public', // 'public' | 'github' | 'draft'
-  repoConfig: detectDefaultRepoConfig(),
+  repoConfig: OWNER_REPO,
   token: loadSavedToken(),
   sha: null,
   reservedIds: new Set(),
@@ -309,17 +308,14 @@ async function checkReservationUpdates() {
   }
 }
 
-async function loadInitialData() {
+function restoreOwnerWorkspace(remote) {
   const draft = loadDraftFromStorage();
-  if (draft) {
-    state.data = draft;
-    state.mode = 'draft';
-    await refreshReservations();
-    renderAll();
-    await applyPendingPrefillIfReady();
-    return;
-  }
+  state.data = draft || mergeDataWithDefaults(remote.data);
+  state.sha = remote.sha;
+  state.mode = draft ? 'draft' : 'github';
+}
 
+async function loadInitialData() {
   try {
     const res = await fetch(`./data/wishes.json?v=${Date.now()}`, {
       cache: 'no-store',
@@ -335,12 +331,9 @@ async function loadInitialData() {
   if (state.token) {
     const check = await verifyGitHubAccess({ ...state.repoConfig, token: state.token });
     if (check.ok) {
-      state.repoConfig.branch = check.branch;
       const gh = await fetchWishesFromGitHub({ ...state.repoConfig, token: state.token });
       if (gh.ok && gh.data) {
-        state.data = mergeDataWithDefaults(gh.data);
-        state.sha = gh.sha;
-        state.mode = 'github';
+        restoreOwnerWorkspace(gh);
       } else {
         showToast(gh.error || 'Не удалось получить актуальный список с GitHub.');
       }
@@ -438,19 +431,10 @@ function renderTopbar() {
 
   $('draftBanner').classList.toggle('hidden', state.mode !== 'draft');
   const adminBtn = $('openAdminBtn');
-  const adminLabel = $('adminBtnLabel');
-  if (state.mode === 'github') {
-    adminBtn.classList.add('is-connected');
-    adminLabel.textContent = 'Редактор';
-  } else if (state.mode === 'draft') {
-    adminBtn.classList.remove('is-connected');
-    adminLabel.textContent = 'Черновик';
-  } else {
-    adminBtn.classList.remove('is-connected');
-    adminLabel.textContent = 'Управление';
-  }
+  adminBtn.classList.toggle('hidden', state.mode === 'public');
+  adminBtn.classList.toggle('is-connected', state.mode === 'github');
+  $('adminBtnLabel').textContent = state.mode === 'draft' ? 'Черновик' : 'Редактор';
 
-  const row = $('occasionsFilterRow');
   const occSet = new Set();
   for (const w of wishes) {
     for (const o of w.occasions || []) occSet.add(o);
@@ -461,18 +445,6 @@ function renderTopbar() {
   const options = $('occasionFilter');
   options.replaceChildren(new Option('Все поводы', 'all'), ...Array.from(occSet, o => new Option(o, o)));
   options.value = state.filters.occasion;
-  const list = Array.from(occSet);
-  row.innerHTML = [
-    `<button type="button" class="occasion-pill ${
-      state.filters.occasion === 'all' ? 'active' : ''
-    }" data-occasion="all">Все</button>`,
-    ...list.map(
-      (o) =>
-        `<button type="button" class="occasion-pill ${
-          state.filters.occasion === o ? 'active' : ''
-        }" data-occasion="${escapeHtml(o)}">${escapeHtml(o)}</button>`
-    ),
-  ].join('');
 }
 
 function renderWelcomeSlide(isFilteredEmpty = false) {
@@ -526,9 +498,9 @@ function renderWelcomeSlide(isFilteredEmpty = false) {
           </div>
 
           ${unavailable ? '<button type="button" class="cta-pill-dark" data-retry-reservations>Проверить снова</button>' : ''}
-          <button type="button" class="cta-pill-dark" data-welcome-action="${btnAction}">
-            ${btnText}
-          </button>
+          ${isFilteredEmpty || state.mode !== 'public' ? `
+            <button type="button" class="cta-pill-dark" data-welcome-action="${btnAction}">${btnText}</button>
+          ` : ''}
         </article>
 
         <div class="spatial-product-stage">
@@ -892,6 +864,10 @@ function renderOverviewModal() {
 }
 
 function renderAdminList() {
+  if (state.mode === 'public') {
+    $('adminWishesList').replaceChildren();
+    return;
+  }
   const listEl = $('adminWishesList');
   $('adminWishCount').textContent = String(state.data.wishes.length);
 
@@ -996,7 +972,7 @@ function fillSettingsForm() {
 }
 
 function renderAdminChrome() {
-  $('logoutAdminBtn').textContent = state.mode === 'draft' ? 'Закрыть' : 'Выйти';
+  $('enterDraftModeBtn').classList.toggle('hidden', state.mode !== 'github');
   const isAuth = state.mode === 'github' || state.mode === 'draft';
   $('adminAuthView').classList.toggle('hidden', isAuth);
   $('adminWorkspaceView').classList.toggle('hidden', !isAuth);
@@ -1008,16 +984,12 @@ function renderAdminChrome() {
   } else if (state.mode === 'draft') {
     $('adminConnectionBadge').textContent = '🟡 Локальный черновик (сохраняется в этом браузере)';
   } else {
-    $('adminConnectionBadge').textContent = 'Войдите с GitHub-токеном или откройте черновик';
+    $('adminConnectionBadge').textContent = 'Требуется вход через GitHub';
   }
-
-  $('ghOwnerInput').value = state.repoConfig.owner || '';
-  $('ghRepoInput').value = state.repoConfig.repo || '';
-  $('ghBranchInput').value = state.repoConfig.branch || 'main';
 
   const authHint = $('prefillAuthHint');
   if (state.pendingPrefill && !isAuth) {
-    authHint.textContent = `📌 Товар «${state.pendingPrefill.title || 'с вкладки'}» уже считан! Подключитесь к GitHub или откройте черновик, чтобы сохранить его.`;
+    authHint.textContent = `📌 Товар «${state.pendingPrefill.title || 'с вкладки'}» уже считан! Войдите через GitHub, чтобы сохранить его.`;
     authHint.classList.remove('hidden');
   } else {
     authHint.classList.add('hidden');
@@ -1187,6 +1159,9 @@ function closeModal(modalId) {
   $(modalId).classList.add('hidden');
   if (state.activeModal === modalId) state.activeModal = null;
   if (modalId === 'adminModal') {
+    if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+    $('ghTokenInput').value = '';
+    $('ghAuthError').classList.add('hidden');
     resetWishForm();
   }
 }
@@ -1309,6 +1284,7 @@ function resetWishForm() {
 }
 
 function startEditingWish(wishId) {
+  if (state.mode === 'public') return;
   const wish = state.data.wishes.find((w) => w.id === wishId);
   if (!wish) return;
 
@@ -1795,17 +1771,6 @@ function bindEvents() {
     showToast('Черновик сброшен');
   });
 
-  // Topbar occasions filter
-  $('occasionsFilterRow').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-occasion]');
-    if (!btn) return;
-    state.filters.occasion = btn.dataset.occasion;
-    state.activeSlideIndex = 0;
-    renderTopbar();
-    renderSpatialFeed();
-    renderOverviewModal();
-  });
-
   // Overview search/filter controls
   $('searchInput').addEventListener('input', (e) => {
     state.filters.search = e.target.value;
@@ -1912,7 +1877,7 @@ function bindEvents() {
       closeModal(state.activeModal);
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+    if (state.mode !== 'public' && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
       e.preventDefault();
       openAdmin();
       return;
@@ -1935,7 +1900,7 @@ function bindEvents() {
     'wheel',
     (e) => {
       if (state.activeModal) return;
-      if (e.target.closest('.modal-card, .topbar-occasions, .rail-dots')) return;
+      if (e.target.closest('.modal-card, .rail-dots')) return;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const slides = $('spatialFeed').querySelectorAll('.spatial-slide');
       if (slides.length <= 1) return;
@@ -1999,9 +1964,7 @@ function bindEvents() {
   // GitHub Auth
   $('githubAuthForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const owner = $('ghOwnerInput').value.trim();
-    const repo = $('ghRepoInput').value.trim();
-    const branch = $('ghBranchInput').value.trim() || 'main';
+    const { owner, repo, branch } = OWNER_REPO;
     const token = $('ghTokenInput').value.trim();
     const remember = $('rememberTokenCheck').checked;
 
@@ -2034,13 +1997,9 @@ function bindEvents() {
       }
       if (!remote.data || !remote.sha) return fail('Список отсутствует. Проверьте ветку или создайте черновик.');
 
-      state.repoConfig = { owner, repo, branch: check.branch };
       state.token = token;
-      saveRepoConfig(state.repoConfig);
       saveToken(token, remember);
-      state.data = mergeDataWithDefaults(remote.data);
-      state.sha = remote.sha;
-      state.mode = 'github';
+      restoreOwnerWorkspace(remote);
       $('ghTokenInput').value = '';
       await refreshReservations();
       renderAll();
@@ -2058,12 +2017,12 @@ function bindEvents() {
   });
 
   $('enterDraftModeBtn').addEventListener('click', async () => {
-    if (state.mode !== 'draft') {
-      draftBase = state.data;
-      const stored = saveDraftToStorage(state.data);
-      if (!stored.ok) return showToast(stored.error);
-      state.mode = 'draft';
-    }
+    if (state.mode !== 'github') return;
+    draftBase = state.data;
+    const stored = saveDraftToStorage(state.data);
+    if (!stored.ok) return showToast(stored.error);
+    state.mode = 'draft';
+    switchAdminTab('wishes');
     renderAll();
     showToast('Открыт режим локального черновика');
     await applyPendingPrefillIfReady();
@@ -2073,14 +2032,12 @@ function bindEvents() {
     clearSavedToken();
     state.token = '';
     state.sha = null;
-    if (state.mode === 'draft') {
-      closeModal('adminModal');
-      showToast('Черновик сохранён на этом устройстве');
-      return;
-    }
+    closeModal('adminModal');
     state.mode = 'public';
-    resetWishForm();
+    state.data = structuredClone(DEFAULT_DATA);
+    resetFilters();
     renderAll();
+    loadInitialData();
     showToast('Вы вышли из панели управления');
   });
 
@@ -2128,6 +2085,7 @@ function bindEvents() {
 
   window.addEventListener('hashchange', async () => {
     if (saving) return;
+    if (location.hash === '#admin') return openAdmin();
     openGiftLink();
     capturePrefillFromHash();
     await applyPendingPrefillIfReady();
@@ -2415,12 +2373,10 @@ function init() {
   initTheme();
   capturePrefillFromHash();
   bindEvents();
-  loadInitialData().then(openGiftLink);
-
-  if (window.location.hash === '#admin') {
-    renderAdminChrome();
-    openModal('adminModal');
-  }
+  loadInitialData().then(() => {
+    openGiftLink();
+    if (window.location.hash === '#admin') openModal('adminModal');
+  });
 }
 
 init();
