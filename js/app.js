@@ -1,3 +1,4 @@
+import { mergeCatalog, same, describeChanges, validCatalog } from './catalog.js';
 import {
   parseProductUrl,
   detectStoreInfo,
@@ -17,14 +18,14 @@ import {
   saveWishesToGitHub,
   uploadImageToGitHub,
   buildRawAssetFallback,
-} from './github.js';
+} from './github.js?v=20261214c';
 import {
   fetchReservedWishIds,
   reserveWishAnonymously,
   unreserveWishAnonymously,
   getMyReserveToken,
   getReservationProvider,
-} from './reservations.js';
+} from './reservations.js?v=20261214c';
 import { processBlobForCutout, tryCutoutRemoteImageUrl } from './cutout.js';
 import { buildBookmarkletCode } from './bookmarklet.js';
 
@@ -74,6 +75,7 @@ const state = {
   sha: null,
   reservedIds: new Set(),
   reservationProvider: 'local',
+  reservationsReady: false,
   filters: {
     occasion: 'all',
     search: '',
@@ -143,10 +145,11 @@ function formatPrice(price, currency) {
 function getWishAvailability(wish) {
   const isGifted = wish.status === 'gifted';
   const isOwnerReserved = wish.status === 'reserved';
-  const isAnonReserved = state.reservedIds.has(wish.id);
-  const isReservedByMe = isAnonReserved && Boolean(getMyReserveToken(wish.id));
+  const isUnknown = !state.reservationsReady && !isGifted && !isOwnerReserved;
+  const isAnonReserved = state.reservationsReady && state.reservedIds.has(wish.id);
+  const isReservedByMe = !isGifted && isAnonReserved && Boolean(getMyReserveToken(wish.id));
   const isTaken = isGifted || isOwnerReserved || isAnonReserved;
-  return { isGifted, isOwnerReserved, isAnonReserved, isReservedByMe, isTaken };
+  return { isGifted, isOwnerReserved, isAnonReserved, isReservedByMe, isTaken, isUnknown };
 }
 
 function isCutoutImage(wish) {
@@ -194,7 +197,7 @@ function launchConfetti() {
 function applyTheme(theme) {
   const next = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', next);
-  $('themeIcon').textContent = next === 'dark' ? '☀️' : '🌙';
+  $('themeToggleBtn').setAttribute('aria-pressed', String(next === 'dark'));
   try {
     localStorage.setItem(THEME_STORAGE_KEY, next);
   } catch {
@@ -221,37 +224,82 @@ function mergeDataWithDefaults(raw) {
   return { profile, wishes };
 }
 
+let draftSnapshot = null;
+let draftBase = null;
+
 function loadDraftFromStorage() {
   try {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
-    return raw ? mergeDataWithDefaults(JSON.parse(raw)) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!validCatalog(parsed)) throw new Error();
+    draftSnapshot = raw;
+    draftBase = validCatalog(parsed.base) ? parsed.base : null;
+    return mergeDataWithDefaults(parsed);
   } catch {
+    showToast('Черновик недоступен. Проверьте хранилище браузера.');
     return null;
   }
 }
 
 function saveDraftToStorage(data) {
   try {
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(data));
+    if (localStorage.getItem(DRAFT_STORAGE_KEY) !== draftSnapshot) {
+      return { ok: false, error: 'Черновик изменён в другой вкладке. Скопируйте правки и обновите страницу.' };
+    }
+    const raw = JSON.stringify({ ...data, base: draftBase });
+    localStorage.setItem(DRAFT_STORAGE_KEY, raw);
+    draftSnapshot = raw;
+    return { ok: true };
   } catch {
-    // Ignore storage errors
+    return { ok: false, error: 'Не удалось записать черновик. Проверьте свободное место в браузере.' };
   }
 }
 
 function clearDraftStorage() {
   try {
+    if (localStorage.getItem(DRAFT_STORAGE_KEY) !== draftSnapshot) return false;
     localStorage.removeItem(DRAFT_STORAGE_KEY);
+    draftSnapshot = draftBase = null;
+    return true;
   } catch {
     // Ignore
   }
 }
 
+let reservationReadId = 0;
+let reservationBusy = false;
+
 async function refreshReservations() {
-  const res = await fetchReservedWishIds(state.data.profile);
+  const requestId = ++reservationReadId;
+  const { profile } = state.data;
+  const res = await fetchReservedWishIds(profile);
+  if (requestId !== reservationReadId || profile !== state.data.profile) return false;
+  const changed = res.ok !== state.reservationsReady ||
+    res.reservedIds.size !== state.reservedIds.size ||
+    [...res.reservedIds].some((id) => !state.reservedIds.has(id));
   state.reservationProvider = res.provider;
-  if (res.ok) {
-    state.reservedIds = res.reservedIds;
-  }
+  state.reservationsReady = res.ok;
+  state.reservedIds = res.reservedIds;
+  return changed;
+}
+
+// Reservation updates must not reset an open editor, its settings or the current gift.
+function renderReservationChanges() {
+  const active = $('spatialFeed').querySelector('.is-active');
+  const id = active?.dataset.wishId;
+  const scrollTop = active?.scrollTop;
+  const idx = getFilteredWishes().findIndex((wish) => wish.id === id);
+  if (idx >= 0) state.activeSlideIndex = idx;
+  renderSpatialFeed();
+  if (idx >= 0) $('spatialFeed').querySelector('.is-active').scrollTop = scrollTop;
+  renderOverviewModal();
+  renderAdminList();
+}
+
+async function checkReservationUpdates() {
+  if (!reservationReadId || document.hidden || reservationBusy) return;
+  if (await refreshReservations()) renderReservationChanges();
 }
 
 async function loadInitialData() {
@@ -285,8 +333,10 @@ async function loadInitialData() {
       if (gh.ok && gh.data) {
         state.data = mergeDataWithDefaults(gh.data);
         state.sha = gh.sha;
+        state.mode = 'github';
+      } else {
+        showToast(gh.error || 'Не удалось получить актуальный список с GitHub.');
       }
-      state.mode = 'github';
     }
   }
 
@@ -327,7 +377,9 @@ function getFilteredWishes() {
   }
 
   if (status === 'available') {
-    list = list.filter((w) => !getWishAvailability(w).isTaken);
+    list = state.reservationsReady ? list.filter((w) => !getWishAvailability(w).isTaken) : [];
+  } else if (status === 'mine') {
+    list = list.filter((w) => getWishAvailability(w).isReservedByMe);
   } else if (status === 'taken') {
     list = list.filter((w) => getWishAvailability(w).isTaken);
   }
@@ -335,6 +387,7 @@ function getFilteredWishes() {
   if (budget !== 'all') {
     list = list.filter((w) => {
       const p = Number(w.price);
+      if (budget === 'unknown') return !Number.isFinite(p) || p <= 0;
       if (!Number.isFinite(p) || p <= 0) return false;
       if (budget === 'under2k') return p <= 2000;
       if (budget === '2k_10k') return p > 2000 && p <= 10000;
@@ -369,12 +422,11 @@ function getFilteredWishes() {
 
 function renderTopbar() {
   const { profile, wishes } = state.data;
-  const fullTitle = profile.ownerName
-    ? `${profile.title} — ${profile.ownerName}`
-    : profile.title || 'Вишлист Даниила';
-
-  document.title = fullTitle;
-  $('topbarBrand').textContent = fullTitle;
+  const name = profile.ownerName || 'Даниил Михайлов';
+  const caption = profile.title === 'Вишлист Даниила' ? 'Вишлист' : profile.title || 'Вишлист';
+  document.title = `${name} · ${caption}`;
+  $('topbarBrand').textContent = name;
+  $('brandCaption').textContent = caption;
   $('overviewCountLabel').textContent = `Список (${wishes.length})`;
 
   $('draftBanner').classList.toggle('hidden', state.mode !== 'draft');
@@ -399,7 +451,10 @@ function renderTopbar() {
   if (occSet.size === 0) {
     for (const o of (profile.occasions || []).slice(0, 3)) occSet.add(o);
   }
-  const list = Array.from(occSet).slice(0, 4);
+  const options = $('occasionFilter');
+  options.replaceChildren(new Option('Все поводы', 'all'), ...Array.from(occSet, o => new Option(o, o)));
+  options.value = state.filters.occasion;
+  const list = Array.from(occSet);
   row.innerHTML = [
     `<button type="button" class="occasion-pill ${
       state.filters.occasion === 'all' ? 'active' : ''
@@ -408,13 +463,14 @@ function renderTopbar() {
       (o) =>
         `<button type="button" class="occasion-pill ${
           state.filters.occasion === o ? 'active' : ''
-        }" data-occasion="${escapeHtml(o)}">${getOccasionIcon(o)} ${escapeHtml(o)}</button>`
+        }" data-occasion="${escapeHtml(o)}">${escapeHtml(o)}</button>`
     ),
   ].join('');
 }
 
 function renderWelcomeSlide(isFilteredEmpty = false) {
   const { profile } = state.data;
+  const unavailable = isFilteredEmpty && !state.reservationsReady && state.filters.status !== 'all';
   const fullTitle = profile.ownerName
     ? `${profile.title} — ${profile.ownerName}`
     : profile.title || 'Вишлист Даниила';
@@ -435,9 +491,12 @@ function renderWelcomeSlide(isFilteredEmpty = false) {
 
           <h1 class="glass-title">${escapeHtml(fullTitle)}</h1>
           <p class="glass-price no-price">${
-            isFilteredEmpty ? 'По текущим фильтрам ничего не нашлось' : 'Пока нет добавленных подарков'
+            unavailable ? 'Не удалось проверить брони' :
+              isFilteredEmpty ? 'По текущим фильтрам ничего не нашлось' : 'Пока нет добавленных подарков'
           }</p>
           <p class="glass-desc">${escapeHtml(
+            unavailable ? 'Проверьте подключение и попробуйте снова.' :
+            state.filters.status === 'mine' ? 'Здесь видны брони, сделанные в этом браузере.' :
             isFilteredEmpty
               ? 'Попробуйте выбрать другой повод или очистить поиск.'
               : profile.subtitle || DEFAULT_DATA.profile.subtitle
@@ -455,6 +514,7 @@ function renderWelcomeSlide(isFilteredEmpty = false) {
               .join('')}
           </div>
 
+          ${unavailable ? '<button type="button" class="cta-pill-dark" data-retry-reservations>Проверить снова</button>' : ''}
           <button type="button" class="cta-pill-dark" data-welcome-action="${btnAction}">
             ${btnText}
           </button>
@@ -550,6 +610,9 @@ function renderSpatialFeed() {
         ctaHtml =
           '<button type="button" class="cta-pill-dark is-taken" disabled>🎁 УЖЕ ПОДАРЕНО</button>';
         takenBadgeHtml = '<div class="taken-floating-badge">🎁 Уже подарили</div>';
+      } else if (avail.isUnknown) {
+        topStatusHtml = '<span class="card-status-pill is-taken">Бронь не проверена</span>';
+        ctaHtml = '<button type="button" class="cta-pill-dark" data-retry-reservations>Проверить бронь снова</button>';
       } else if (avail.isReservedByMe) {
         topStatusHtml = '<span class="card-status-pill is-mine">✅ Ваша бронь</span>';
         ctaHtml = `<button type="button" class="cta-pill-dark is-mine" data-unreserve-wish="${escapeHtml(
@@ -594,6 +657,11 @@ function renderSpatialFeed() {
                   ${topStatusHtml}
                 </div>
                 <div class="card-top-icons">
+                  ${state.mode === 'draft' ? '' : `<button type="button" class="circle-icon-btn" data-share-gift="${escapeHtml(wish.id)}" title="Скопировать ссылку на подарок" aria-label="Скопировать ссылку на подарок">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 15V3m-5 5 5-5 5 5M5 13v7h14v-7"/>
+                    </svg></button>`}
+
                   ${
                     isEditor
                       ? `<button type="button" class="circle-icon-btn" data-edit-wish="${escapeHtml(
@@ -658,7 +726,7 @@ function renderSpatialFeed() {
 
           ${
             idx === 0 && filtered.length > 1
-              ? '<div class="scroll-cue">Крутите колесо мыши ↓ — товары сменятся прямо в комнате</div>'
+              ? '<div class="scroll-cue">Листайте вниз, чтобы увидеть следующий подарок ↓</div>'
               : ''
           }
         </section>
@@ -756,11 +824,20 @@ function renderOverviewModal() {
   const filtered = getFilteredWishes();
   const total = state.data.wishes.length;
   const free = state.data.wishes.filter((w) => !getWishAvailability(w).isTaken).length;
-  $('overviewStatsLine').textContent = `${total} идей · ${free} свободно`;
+  const stats = $('overviewStatsLine');
+  if (state.reservationsReady) {
+    stats.textContent = state.filters.status === 'mine'
+      ? 'Здесь видны брони, сделанные в этом браузере.'
+      : `Всего подарков — ${total} · свободно — ${free}`;
+  } else {
+    stats.innerHTML = 'Не удалось проверить брони. <button type="button" class="btn btn-sm btn-outline" data-retry-reservations>Повторить</button>';
+  }
 
   const grid = $('overviewGrid');
   if (filtered.length === 0) {
-    grid.innerHTML = '<p class="muted-text">Ничего не найдено по фильтрам.</p>';
+    grid.innerHTML = !state.reservationsReady && state.filters.status !== 'all'
+      ? '<p class="muted-text">Для фильтра по статусу нужны актуальные данные о бронях.</p>'
+      : '<p class="muted-text">Ничего не найдено по фильтрам.</p>';
     return;
   }
 
@@ -784,7 +861,7 @@ function renderOverviewModal() {
             <div class="overview-card-title">${escapeHtml(wish.title)}</div>
             <div class="overview-card-meta">
               <span class="overview-price-pill">${escapeHtml(priceStr)}</span>
-              <span>${avail.isGifted ? '🎁 Подарено' : avail.isTaken ? '🎀 Занято' : '🟢 Свободно'}</span>
+              <span>${avail.isUnknown ? 'Нет данных о брони' : avail.isGifted ? '🎁 Подарено' : avail.isReservedByMe ? '✅ Ваша бронь' : avail.isTaken ? '🎀 Занято' : '🟢 Свободно'}</span>
             </div>
           </div>
         </button>
@@ -809,7 +886,7 @@ function renderAdminList() {
     .map((wish, idx) => {
       const priceStr = formatPrice(wish.price, wish.currency) || 'без цены';
       const avail = getWishAvailability(wish);
-      const statusLabel = avail.isGifted
+      const statusLabel = avail.isUnknown ? 'Бронь не проверена' : avail.isGifted
         ? 'Подарено'
         : avail.isTaken
           ? 'Забронировано'
@@ -873,7 +950,7 @@ function renderOccasionSelectorInForm() {
 function fillSettingsForm() {
   const { profile } = state.data;
   $('setTitleInput').value = profile.title || '';
-  $('setOwnerInput').value = profile.ownerName || '';
+  $('setOwnerInput').value = profile.ownerName || 'Даниил Михайлов';
   $('setSubtitleInput').value = profile.subtitle || '';
   $('setCurrencyInput').value = profile.currency || '₽';
   $('setContactNoteInput').value = profile.contactNote || '';
@@ -900,6 +977,7 @@ function fillSettingsForm() {
 }
 
 function renderAdminChrome() {
+  $('logoutAdminBtn').textContent = state.mode === 'draft' ? 'Закрыть' : 'Выйти';
   const isAuth = state.mode === 'github' || state.mode === 'draft';
   $('adminAuthView').classList.toggle('hidden', isAuth);
   $('adminWorkspaceView').classList.toggle('hidden', !isAuth);
@@ -982,7 +1060,9 @@ async function fillFormFromPrefill(payload) {
     updateEditorSpatialPreview();
     if ($('autoCutoutCheck').checked) {
       box.textContent = '📌 Данные загружены с вкладки! Пробую вырезать белый фон у фото...';
-      const cutOk = await attemptRemoteCutout(imageUrl);
+      const revision = ++imageRevision;
+      const cutOk = await attemptRemoteCutout(imageUrl, revision);
+      if (revision !== imageRevision) return;
       box.textContent = cutOk
         ? '✨ Товар, точная цена и вырезанное фото готовы! Нажмите «Сохранить в вишлист».'
         : `📌 Загружено с вкладки (${storeName || 'сайт'})! Нажмите «Сохранить в вишлист».`;
@@ -1003,6 +1083,38 @@ async function applyPendingPrefillIfReady() {
   } else {
     renderAdminChrome();
     openModal('adminModal');
+  }
+}
+
+function resetFilters() {
+  state.filters = { occasion: 'all', search: '', status: 'all', budget: 'all', sort: 'custom' };
+  $('searchInput').value = '';
+  $('statusFilter').value = 'all';
+  $('budgetFilter').value = 'all';
+  $('sortSelect').value = 'custom';
+  state.activeSlideIndex = 0;
+}
+
+function openGiftLink() {
+  const id = new URLSearchParams(location.hash.slice(1)).get('gift');
+  if (!id) return;
+  const index = state.data.wishes.findIndex(w => w.id === id);
+  if (index === -1) return showToast('Подарка больше нет в списке');
+  resetFilters();
+  state.activeSlideIndex = index;
+  renderTopbar();
+  renderSpatialFeed();
+  renderOverviewModal();
+}
+
+async function shareLink(id) {
+  const url = new URL(location.href);
+  url.hash = id ? 'gift=' + encodeURIComponent(id) : '';
+  try {
+    await navigator.clipboard.writeText(url.href);
+    showToast(id ? 'Ссылка на подарок скопирована!' : 'Ссылка на вишлист скопирована!');
+  } catch {
+    window.prompt('Скопируйте ссылку', url.href);
   }
 }
 
@@ -1037,6 +1149,7 @@ function openModal(modalId) {
 }
 
 function closeModal(modalId) {
+  if (saving) return;
   $(modalId).classList.add('hidden');
   if (state.activeModal === modalId) state.activeModal = null;
   if (modalId === 'adminModal' && state.editingId) {
@@ -1044,40 +1157,44 @@ function closeModal(modalId) {
   }
 }
 
-async function handleReserveAction(wishId) {
+async function changeReservation(wishId, cancel, button) {
   const wish = state.data.wishes.find((w) => w.id === wishId);
-  if (!wish) return;
+  if (!wish || reservationBusy || !state.reservationsReady) return;
+  const avail = getWishAvailability(wish);
+  if (cancel ? !avail.isReservedByMe : avail.isTaken) return;
 
-  const res = await reserveWishAnonymously(wishId, state.data.profile);
-  if (!res.ok) {
-    if (res.conflict) {
+  reservationBusy = true;
+  ++reservationReadId; // A read started before this write must not undo it.
+  button.disabled = true;
+  button.textContent = cancel ? 'Снимаем бронь…' : 'Бронируем…';
+  const { profile } = state.data;
+  try {
+    const action = cancel ? unreserveWishAnonymously : reserveWishAnonymously;
+    const res = await action(wishId, profile);
+    if (!res.ok || profile !== state.data.profile) {
       await refreshReservations();
-      renderAll();
+      if (!res.ok) showToast(res.error || 'Не удалось изменить бронь');
+    } else if (cancel) {
+      state.reservedIds.delete(wishId);
+      showToast('Бронь снята');
+    } else {
+      state.reservedIds.add(wishId);
+      if (res.canCancel === false) {
+        showToast('Бронь создана, но браузер не сохранил данные для отмены.');
+      } else {
+        launchConfetti();
+        showToast(res.provider === 'local'
+          ? 'Пробная бронь видна только в этом браузере.'
+          : `Вы анонимно забронировали «${wish.title}» 🎁`);
+      }
     }
-    showToast(res.error || 'Не удалось забронировать');
-    return;
+  } catch {
+    state.reservationsReady = false;
+    showToast('Не удалось подтвердить статус брони. Проверьте его снова.');
+  } finally {
+    reservationBusy = false;
+    renderReservationChanges();
   }
-
-  state.reservedIds.add(wishId);
-  const keepIdx = state.activeSlideIndex;
-  renderAll();
-  scrollToSlide(keepIdx);
-  launchConfetti();
-  showToast(`Вы анонимно забронировали «${wish.title}» 🎁`);
-}
-
-async function handleUnreserveAction(wishId) {
-  const res = await unreserveWishAnonymously(wishId, state.data.profile);
-  if (!res.ok) {
-    showToast(res.error || 'Не удалось снять бронь');
-    return;
-  }
-
-  state.reservedIds.delete(wishId);
-  const keepIdx = state.activeSlideIndex;
-  renderAll();
-  scrollToSlide(keepIdx);
-  showToast('Бронь снята — подарок снова свободен ✨');
 }
 
 function updateEditorSpatialPreview() {
@@ -1093,7 +1210,7 @@ function updateEditorSpatialPreview() {
 
   if (!clean) {
     box.innerHTML =
-      '<span class="preview-empty-hint">Здесь появится фото товара на фоне комнаты · можно вставить скриншот через <strong>Ctrl+V</strong></span>';
+      '<span class="preview-empty-hint">Здесь появится фото товара · можно вставить скриншот через <strong>Ctrl+V</strong></span>';
     return;
   }
 
@@ -1103,7 +1220,22 @@ function updateEditorSpatialPreview() {
   attachMediaFallbackHandlers(box);
 }
 
+// Each recognition owns its own set of edits. Photo work can also be
+// superseded independently, e.g. when a file is chosen while the URL loads.
+let pendingRecognition = null;
+let imageRevision = 0;
+
+function cancelEditorWork() {
+  pendingRecognition = null;
+  imageRevision++;
+  $('parseUrlBtn').disabled = false;
+  $('parseBtnText').textContent = '🪄 Распознать';
+  $('parseStatusBox').classList.add('hidden');
+}
+
 function resetWishForm() {
+  newWishIdentity = null;
+  cancelEditorWork();
   state.editingId = null;
   state.lastParsedUrl = '';
   state.currentImageIsCutout = false;
@@ -1116,7 +1248,6 @@ function resetWishForm() {
   $('saveWishBtn').textContent = '💾 Сохранить в вишлист';
   $('saveAsNewBtn')?.classList.add('hidden');
   $('cancelEditBtn').classList.add('hidden');
-  $('parseStatusBox').classList.add('hidden');
   $('wishFormFeedback').classList.add('hidden');
   state.selectedOccasionsInForm = [];
   renderOccasionSelectorInForm();
@@ -1127,6 +1258,9 @@ function startEditingWish(wishId) {
   const wish = state.data.wishes.find((w) => w.id === wishId);
   if (!wish) return;
 
+  cancelEditorWork();
+  $('wishFormFeedback').classList.add('hidden');
+  newWishIdentity = null;
   state.editingId = wish.id;
   state.lastParsedUrl = wish.url || '';
   state.currentImageIsCutout = Boolean(wish.isCutout);
@@ -1154,32 +1288,85 @@ function startEditingWish(wishId) {
   openModal('adminModal');
 }
 
-async function persistChanges(commitMessage) {
-  if (state.mode === 'github') {
-    const res = await saveWishesToGitHub(
-      { ...state.repoConfig, token: state.token },
-      state.data,
-      commitMessage,
-      state.sha
-    );
-    if (!res.ok) {
-      if (res.conflict && res.remoteData) {
-        state.data = mergeDataWithDefaults(res.remoteData);
-        state.sha = res.remoteSha;
-        renderAll();
-      }
-      return { ok: false, error: res.error };
-    }
-    state.sha = res.sha;
-    return { ok: true };
-  }
+let saving = false;
+let newWishIdentity = null;
 
+function confirmConflicts(conflicts) {
+  return !conflicts.length || window.confirm([
+    'Эти данные также изменились на GitHub.',
+    ...conflicts,
+    'ОК — использовать ваши значения в спорных полях. Отмена — ничего не записывать.',
+  ].join('\n'));
+}
+
+// Only install a catalogue together with the exact revision it came from.
+async function persistChanges(commitMessage, next) {
+  if (saving) return { ok: false, error: 'Подождите окончания сохранения.' };
   if (state.mode === 'draft') {
-    saveDraftToStorage(state.data);
-    return { ok: true };
+    const result = saveDraftToStorage(next);
+    if (result.ok) state.data = next;
+    return result;
+  }
+  if (state.mode !== 'github' || !state.sha) {
+    return { ok: false, error: 'Сначала загрузите список с GitHub.' };
   }
 
-  return { ok: false, error: 'Сначала войдите в панель управления.' };
+  saving = true;
+  $('adminModal').inert = true;
+  const config = { ...state.repoConfig, token: state.token };
+  try {
+    let result = await saveWishesToGitHub(config, next, commitMessage, state.sha);
+    if (result.conflict) {
+      const fresh = await fetchWishesFromGitHub(config);
+      if (!fresh.ok || !fresh.data) return { ok: false, error: fresh.error || 'Список на GitHub недоступен.' };
+      const latest = mergeDataWithDefaults(fresh.data);
+      const merged = mergeCatalog(state.data, next, latest);
+      if (!confirmConflicts(merged.conflicts)) {
+        return { ok: false, error: 'Запись отменена. Ваши правки остались в форме.' };
+      }
+      next = merged.data;
+      result = same(latest, next) ? fresh : await saveWishesToGitHub(config, next, commitMessage, fresh.sha);
+    }
+    if (!result.ok) return result;
+    if (!result.sha) throw new Error();
+    const profileChanged = !same(state.data.profile, next.profile);
+    state.data = next;
+    state.sha = result.sha;
+    if (profileChanged) await refreshReservations();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Нет подтверждения от GitHub. Проверьте соединение и повторите сохранение.' };
+  } finally {
+    saving = false;
+    $('adminModal').inert = false;
+  }
+}
+
+async function publishDraft(config, remote, draft) {
+  const latest = mergeDataWithDefaults(remote.data);
+  // Legacy drafts have no common ancestor. Never infer deletions from missing rows.
+  const base = draftBase || { profile: latest.profile, wishes: [] };
+  const merged = mergeCatalog(base, draft, latest);
+  if (!remote.data) merged.data = draft;
+  const changes = describeChanges(latest, merged.data);
+  if (changes.length || !remote.data) {
+    const lines = [`Опубликовать черновик в ${config.owner}/${config.repo} (${config.branch})?`, ...changes];
+    if (!draftBase) lines.push('Старый черновик. Пропущенные подарки останутся на GitHub.');
+    if (!window.confirm(lines.join('\n')) || !confirmConflicts(merged.conflicts)) {
+      return { ok: false, error: 'Публикация отменена. Черновик сохранён.' };
+    }
+    const written = await saveWishesToGitHub(config, merged.data, 'Sync draft wishlist to GitHub', remote.sha);
+    if (!written.ok) return written;
+    const verified = await fetchWishesFromGitHub(config);
+    if (!verified.ok || !same(verified.data, merged.data)) {
+      return { ok: false, error: 'Не удалось подтвердить публикацию. Черновик сохранён.' };
+    }
+    remote = verified;
+  }
+  if (!clearDraftStorage()) {
+    return { ok: false, error: 'Проверьте черновик в другой вкладке. Локальные данные сохранены.' };
+  }
+  return remote;
 }
 
 async function storeProcessedBlob(blob, nameHint) {
@@ -1194,23 +1381,26 @@ async function storeProcessedBlob(blob, nameHint) {
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = reader.onabort = () => resolve('');
     reader.readAsDataURL(blob);
   });
 }
 
-async function attemptRemoteCutout(imageUrl) {
+async function attemptRemoteCutout(imageUrl, revision) {
   if (!imageUrl || !isSafeHttpUrl(imageUrl)) return false;
   const box = $('parseStatusBox');
-  box.textContent = '✂️ Вырезаю белый фон, чтобы товар парил в комнате...';
+  box.textContent = '✂️ Убираю белый фон...';
   box.className = 'parse-status';
 
   const cut = await tryCutoutRemoteImageUrl(imageUrl);
+  if (revision !== imageRevision) return false;
   if (!cut.ok || !cut.blob) {
     state.currentImageIsCutout = false;
     return false;
   }
 
   const storedPath = await storeProcessedBlob(cut.blob, $('wishTitleInput').value || 'gift');
+  if (revision !== imageRevision) return false;
   if (storedPath && isSafeMediaUrl(storedPath)) {
     $('wishImageInput').value = storedPath;
     state.currentImageIsCutout = true;
@@ -1233,6 +1423,9 @@ async function runUrlRecognition(force = false) {
   }
 
   if (!force && clean === state.lastParsedUrl) return;
+  const edited = new Set();
+  pendingRecognition = edited;
+  const revision = ++imageRevision;
   state.lastParsedUrl = clean;
   $('wishUrlInput').value = clean;
 
@@ -1245,10 +1438,17 @@ async function runUrlRecognition(force = false) {
   box.textContent = 'Распознаю название, картинку и цену товара...';
   box.className = 'parse-status';
 
-  const parsed = await parseProductUrl(clean, {
-    customProxyUrl: state.data.profile.parserProxyUrl || '',
-  });
+  let parsed;
+  try {
+    parsed = await parseProductUrl(clean, {
+      customProxyUrl: state.data.profile.parserProxyUrl || '',
+    });
+  } catch {
+    parsed = { ok: false, error: 'Не удалось распознать товар. Попробуйте ещё раз или заполните поля вручную.' };
+  }
 
+  if (pendingRecognition !== edited) return;
+  pendingRecognition = null;
   btn.disabled = false;
   btnText.textContent = '🪄 Распознать';
 
@@ -1258,28 +1458,37 @@ async function runUrlRecognition(force = false) {
     return;
   }
 
-  if (parsed.store) $('wishStoreInput').value = parsed.store;
-  if (parsed.title) {
+  if (parsed.store && !edited.has('wishStoreInput')) $('wishStoreInput').value = parsed.store;
+  if (parsed.title && !edited.has('wishTitleInput')) {
     $('wishTitleInput').value = parsed.title;
-    const [w1, w2] = buildSpatialWatermark(parsed.title, parsed.store);
-    $('wishWatermarkInput').value = `${w1} ${w2}`;
+    if (!edited.has('wishWatermarkInput')) {
+      const [w1, w2] = buildSpatialWatermark(parsed.title, $('wishStoreInput').value);
+      $('wishWatermarkInput').value = `${w1} ${w2}`;
+    }
   }
-  if (parsed.price !== null) $('wishPriceInput').value = String(parsed.price);
-  if (parsed.currency) $('wishCurrencyInput').value = parsed.currency;
-  if (parsed.description && !$('wishNoteInput').value.trim()) {
+  if (!edited.has('wishPriceInput') && !edited.has('wishCurrencyInput')) {
+    if (parsed.price !== null) $('wishPriceInput').value = String(parsed.price);
+    if (parsed.currency) $('wishCurrencyInput').value = parsed.currency;
+  }
+  if (parsed.description && !edited.has('wishNoteInput') && !$('wishNoteInput').value.trim()) {
     $('wishNoteInput').value = parsed.description;
   }
 
-  state.currentImageIsCutout = false;
+  if (revision !== imageRevision) {
+    updateEditorSpatialPreview();
+    return;
+  }
   box.textContent = parsed.statusMessage;
   box.className = `parse-status ${parsed.blocked || !parsed.image ? 'is-warn' : 'is-success'}`;
 
   if (parsed.image) {
+    state.currentImageIsCutout = false;
     $('wishImageInput').value = parsed.image;
     updateEditorSpatialPreview();
     if ($('autoCutoutCheck').checked) {
       box.textContent = `${parsed.statusMessage} Пробую убрать белый фон...`;
-      const cutSuccess = await attemptRemoteCutout(parsed.image);
+      const cutSuccess = await attemptRemoteCutout(parsed.image, revision);
+      if (revision !== imageRevision) return;
       if (cutSuccess) {
         box.textContent = `Готово! Распознали товар с ${parsed.store} и красиво вырезали фон ✨`;
         box.className = 'parse-status is-success';
@@ -1295,6 +1504,8 @@ async function runUrlRecognition(force = false) {
 
 async function handleImageUploadOrPaste(fileOrBlob, nameHint = 'gift') {
   if (!fileOrBlob) return;
+  const revision = ++imageRevision;
+  $('parseStatusBox').classList.add('hidden');
   const preview = $('wishImagePreviewBox');
   preview.innerHTML = '<span class="preview-empty-hint">⏳ Обрабатываю изображение...</span>';
 
@@ -1302,7 +1513,13 @@ async function handleImageUploadOrPaste(fileOrBlob, nameHint = 'gift') {
   let isCutout = false;
 
   if ($('autoCutoutCheck').checked) {
-    const cutRes = await processBlobForCutout(fileOrBlob);
+    const cutRes = await processBlobForCutout(fileOrBlob).catch(() => null);
+    if (revision !== imageRevision) return;
+    if (!cutRes) {
+      updateEditorSpatialPreview();
+      showToast('Не удалось открыть фото. Попробуйте другой файл.');
+      return;
+    }
     if (cutRes.cutoutDone && cutRes.blob) {
       finalBlob = cutRes.blob;
       isCutout = true;
@@ -1310,6 +1527,7 @@ async function handleImageUploadOrPaste(fileOrBlob, nameHint = 'gift') {
   }
 
   const stored = await storeProcessedBlob(finalBlob, nameHint);
+  if (revision !== imageRevision) return;
   if (stored && isSafeMediaUrl(stored)) {
     $('wishImageInput').value = stored;
     state.currentImageIsCutout = isCutout;
@@ -1344,20 +1562,27 @@ function downloadWishesJson() {
 }
 
 function bindEvents() {
+  window.addEventListener('focus', checkReservationUpdates);
+  document.addEventListener('visibilitychange', checkReservationUpdates);
+  window.addEventListener('online', checkReservationUpdates);
+  setInterval(checkReservationUpdates, 30000);
+  document.addEventListener('click', async (e) => {
+    const retry = e.target.closest('[data-retry-reservations]');
+    if (!retry) return;
+    retry.disabled = true;
+    const label = retry.textContent;
+    retry.textContent = 'Проверяем…';
+    await checkReservationUpdates();
+    retry.disabled = false;
+    retry.textContent = label;
+    if (!state.reservationsReady) showToast('Сервис бронирования пока недоступен');
+  });
   $('themeToggleBtn').addEventListener('click', () => {
     const cur = document.documentElement.getAttribute('data-theme');
     applyTheme(cur === 'dark' ? 'light' : 'dark');
   });
 
-  $('sharePageBtn').addEventListener('click', async () => {
-    const url = window.location.href.split('#')[0];
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast('Ссылка на вишлист скопирована!');
-    } catch {
-      showToast('Скопируйте адрес из строки браузера');
-    }
-  });
+  $('sharePageBtn').addEventListener('click', () => shareLink());
 
   $('openOverviewBtn').addEventListener('click', () => {
     renderOverviewModal();
@@ -1367,8 +1592,10 @@ function bindEvents() {
   const openAdmin = async () => {
     renderAdminChrome();
     openModal('adminModal');
-    if (state.mode === 'github' && !state.editingId) {
+    if (!saving && state.mode === 'github' && !state.editingId) {
+      const original = state.data;
       const remote = await fetchWishesFromGitHub({ ...state.repoConfig, token: state.token });
+      if (saving || state.mode !== 'github' || original !== state.data || state.editingId) return;
       if (remote.ok && remote.data && remote.sha && remote.sha !== state.sha) {
         state.data = mergeDataWithDefaults(remote.data);
         state.sha = remote.sha;
@@ -1379,13 +1606,16 @@ function bindEvents() {
 
   $('openAdminBtn').addEventListener('click', openAdmin);
   $('bannerAdminBtn').addEventListener('click', () => {
-    state.mode = 'public';
     renderAdminChrome();
+    $('adminAuthView').classList.remove('hidden');
+    $('adminWorkspaceView').classList.add('hidden');
+    $('logoutAdminBtn').classList.add('hidden');
     openModal('adminModal');
   });
 
   $('discardDraftBtn').addEventListener('click', async () => {
-    clearDraftStorage();
+    if (!window.confirm('Удалить локальный черновик?')) return;
+    if (!clearDraftStorage()) return showToast('Черновик изменён в другой вкладке. Обновите страницу.');
     state.mode = 'public';
     state.data = structuredClone(DEFAULT_DATA);
     await loadInitialData();
@@ -1407,6 +1637,14 @@ function bindEvents() {
   $('searchInput').addEventListener('input', (e) => {
     state.filters.search = e.target.value;
     state.activeSlideIndex = 0;
+    renderSpatialFeed();
+    renderOverviewModal();
+  });
+
+  $('occasionFilter').addEventListener('change', (e) => {
+    state.filters.occasion = e.target.value;
+    state.activeSlideIndex = 0;
+    renderTopbar();
     renderSpatialFeed();
     renderOverviewModal();
   });
@@ -1451,14 +1689,12 @@ function bindEvents() {
 
   // Main spatial feed actions
   $('spatialFeed').addEventListener('click', (e) => {
+    const giftLink = e.target.closest('[data-share-gift]');
+    if (giftLink) return shareLink(giftLink.dataset.shareGift);
     const welcomeBtn = e.target.closest('[data-welcome-action]');
     if (welcomeBtn) {
       if (welcomeBtn.dataset.welcomeAction === 'reset-filters') {
-        state.filters = { occasion: 'all', search: '', status: 'all', budget: 'all', sort: 'custom' };
-        $('searchInput').value = '';
-        $('statusFilter').value = 'all';
-        $('budgetFilter').value = 'all';
-        $('sortSelect').value = 'custom';
+        resetFilters();
         renderAll();
       } else {
         openAdmin();
@@ -1474,13 +1710,13 @@ function bindEvents() {
 
     const reserveBtn = e.target.closest('[data-reserve-wish]');
     if (reserveBtn) {
-      handleReserveAction(reserveBtn.dataset.reserveWish);
+      changeReservation(reserveBtn.dataset.reserveWish, false, reserveBtn);
       return;
     }
 
     const unreserveBtn = e.target.closest('[data-unreserve-wish]');
     if (unreserveBtn) {
-      handleUnreserveAction(unreserveBtn.dataset.unreserveWish);
+      changeReservation(unreserveBtn.dataset.unreserveWish, true, unreserveBtn);
     }
   });
 
@@ -1598,63 +1834,59 @@ function bindEvents() {
     btn.disabled = true;
     btn.textContent = 'Проверяю доступ...';
 
-    const check = await verifyGitHubAccess({ owner, repo, branch, token });
-    if (!check.ok) {
+    if (saving) return;
+    saving = true;
+    $('adminModal').inert = true;
+    const fail = (message) => {
+      errBox.textContent = message;
+      errBox.classList.remove('hidden');
+    };
+    try {
+      const config = { owner, repo, branch, token };
+      const check = await verifyGitHubAccess(config);
+      if (!check.ok) return fail(check.error);
+      config.branch = check.branch;
+      let remote = await fetchWishesFromGitHub(config);
+      if (!remote.ok) return fail(remote.error);
+      if (state.mode === 'draft') {
+        if (localStorage.getItem(DRAFT_STORAGE_KEY) !== draftSnapshot) {
+          return fail('Черновик изменился в другой вкладке. Обновите страницу.');
+        }
+        remote = await publishDraft(config, remote, state.data);
+        if (!remote.ok) return fail(remote.error);
+      }
+      if (!remote.data || !remote.sha) return fail('Список отсутствует. Проверьте ветку или создайте черновик.');
+
+      state.repoConfig = { owner, repo, branch: check.branch };
+      state.token = token;
+      saveRepoConfig(state.repoConfig);
+      saveToken(token, remember);
+      state.data = mergeDataWithDefaults(remote.data);
+      state.sha = remote.sha;
+      state.mode = 'github';
+      $('ghTokenInput').value = '';
+      await refreshReservations();
+      renderAll();
+      showToast(`Подключено к ${owner}/${repo}!`);
+    } catch {
+      fail('Не удалось подтвердить запись на GitHub. Повторите подключение.');
+      return;
+    } finally {
       btn.disabled = false;
       btn.textContent = 'Подключиться и открыть';
-      errBox.textContent = check.error;
-      errBox.classList.remove('hidden');
-      return;
+      saving = false;
+      $('adminModal').inert = false;
     }
-
-    state.repoConfig = { owner, repo, branch: check.branch };
-    state.token = token;
-    saveRepoConfig(state.repoConfig);
-    saveToken(token, remember);
-
-    const draft = loadDraftFromStorage();
-    const remote = await fetchWishesFromGitHub({ ...state.repoConfig, token });
-    if (remote.ok && remote.data) {
-      state.sha = remote.sha;
-      const remoteMerged = mergeDataWithDefaults(remote.data);
-      if (draft && draft.wishes.length > 0) {
-        const existingIds = new Set(remoteMerged.wishes.map((w) => w.id));
-        const newFromDraft = draft.wishes.filter((w) => !existingIds.has(w.id));
-        state.data = {
-          profile: remoteMerged.wishes.length === 0 ? draft.profile : remoteMerged.profile,
-          wishes: [...newFromDraft, ...remoteMerged.wishes],
-        };
-        const synced = await saveWishesToGitHub(
-          { ...state.repoConfig, token },
-          state.data,
-          'Sync draft wishlist to GitHub',
-          state.sha
-        );
-        if (synced.ok) {
-          state.sha = synced.sha;
-          clearDraftStorage();
-        }
-      } else {
-        state.data = remoteMerged;
-        clearDraftStorage();
-      }
-    } else if (draft) {
-      state.data = draft;
-    }
-
-    state.mode = 'github';
-    btn.disabled = false;
-    btn.textContent = 'Подключиться и открыть';
-    $('ghTokenInput').value = '';
-    await refreshReservations();
-    renderAll();
-    showToast(`Подключено к ${owner}/${repo}!`);
     await applyPendingPrefillIfReady();
   });
 
   $('enterDraftModeBtn').addEventListener('click', async () => {
-    state.mode = 'draft';
-    saveDraftToStorage(state.data);
+    if (state.mode !== 'draft') {
+      draftBase = state.data;
+      const stored = saveDraftToStorage(state.data);
+      if (!stored.ok) return showToast(stored.error);
+      state.mode = 'draft';
+    }
     renderAll();
     showToast('Открыт режим локального черновика');
     await applyPendingPrefillIfReady();
@@ -1664,15 +1896,23 @@ function bindEvents() {
     clearSavedToken();
     state.token = '';
     state.sha = null;
-    if (state.mode === 'github') state.mode = 'public';
+    if (state.mode === 'draft') {
+      closeModal('adminModal');
+      showToast('Черновик сохранён на этом устройстве');
+      return;
+    }
+    state.mode = 'public';
     resetWishForm();
     renderAll();
     showToast('Вы вышли из панели управления');
   });
 
   $('syncGithubBtn').addEventListener('click', async () => {
-    if (state.mode !== 'github') return;
+    if (state.mode !== 'github' || saving) return;
+    if (state.editingId) return showToast('Сохраните или отмените редактирование перед обновлением.');
+    const original = state.data;
     const remote = await fetchWishesFromGitHub({ ...state.repoConfig, token: state.token });
+    if (saving || state.data !== original || state.mode !== 'github' || state.editingId) return;
     if (remote.ok && remote.data) {
       state.data = mergeDataWithDefaults(remote.data);
       state.sha = remote.sha;
@@ -1710,13 +1950,23 @@ function bindEvents() {
   });
 
   window.addEventListener('hashchange', async () => {
+    if (saving) return;
+    openGiftLink();
     capturePrefillFromHash();
     await applyPendingPrefillIfReady();
   });
 
   $('parseUrlBtn').addEventListener('click', () => runUrlRecognition(true));
-  $('wishUrlInput').addEventListener('paste', () => {
-    setTimeout(() => runUrlRecognition(false), 60);
+  $('wishForm').addEventListener('input', (e) => {
+    pendingRecognition?.add(e.target.id);
+  });
+  $('wishUrlInput').addEventListener('input', (e) => {
+    if (pendingRecognition || e.target.value.trim() !== state.lastParsedUrl) {
+      state.lastParsedUrl = '';
+    }
+    cancelEditorWork();
+    if ($('wishImagePreviewBox').querySelector('.preview-empty-hint')) updateEditorSpatialPreview();
+    if (e.inputType === 'insertFromPaste') runUrlRecognition(false);
   });
   $('wishUrlInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -1729,6 +1979,8 @@ function bindEvents() {
   $('wishStoreInput').addEventListener('input', updateEditorSpatialPreview);
   $('wishWatermarkInput').addEventListener('input', updateEditorSpatialPreview);
   $('wishImageInput').addEventListener('input', () => {
+    imageRevision++;
+    $('parseStatusBox').classList.add('hidden');
     state.currentImageIsCutout = false;
     updateEditorSpatialPreview();
   });
@@ -1740,7 +1992,10 @@ function bindEvents() {
       return;
     }
     if (isSafeHttpUrl(val)) {
-      const ok = await attemptRemoteCutout(val);
+      const revision = ++imageRevision;
+      const ok = await attemptRemoteCutout(val, revision);
+      if (revision !== imageRevision) return;
+      $('parseStatusBox').classList.add('hidden');
       showToast(ok ? 'Белый фон вырезан ✂️' : 'Фон сложный или защищён CORS — оставил в стеклянной рамке');
     } else {
       showToast('Картинка уже обработана локально');
@@ -1787,7 +2042,8 @@ function bindEvents() {
   $('wishForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const title = $('wishTitleInput').value.trim();
-    if (!title) return;
+    if (saving || !title) return;
+    cancelEditorWork();
 
     const rawUrl = $('wishUrlInput').value.trim();
     const cleanUrl = rawUrl ? normalizeUrl(rawUrl) || '' : '';
@@ -1799,8 +2055,16 @@ function bindEvents() {
       .map((s) => s.trim())
       .filter(Boolean);
 
+    if (!state.editingId) {
+      newWishIdentity ??= {
+        id: `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+    }
+    const existing = state.data.wishes.find(w => w.id === state.editingId);
+    if (state.editingId && !existing) return showToast('Карточка удалена. Добавьте её как новую.');
     const wishPayload = {
-      id: state.editingId || `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      ...(existing || newWishIdentity),
       title,
       url: cleanUrl,
       price: Number.isFinite(price) ? price : null,
@@ -1814,18 +2078,10 @@ function bindEvents() {
       priority: $('wishPriorityInput').value || 'medium',
       status: $('wishStatusInput').value || 'available',
       note: $('wishNoteInput').value.trim(),
-      createdAt:
-        (state.editingId && state.data.wishes.find((w) => w.id === state.editingId)?.createdAt) ||
-        new Date().toISOString(),
     };
-
-    const previousWishes = structuredClone(state.data.wishes);
-    if (state.editingId) {
-      const idx = state.data.wishes.findIndex((w) => w.id === state.editingId);
-      if (idx !== -1) state.data.wishes[idx] = wishPayload;
-    } else {
-      state.data.wishes.unshift(wishPayload);
-    }
+    const wishes = existing
+      ? state.data.wishes.map(w => w.id === existing.id ? wishPayload : w)
+      : [wishPayload, ...state.data.wishes];
 
     const saveBtn = $('saveWishBtn');
     const feedback = $('wishFormFeedback');
@@ -1834,12 +2090,12 @@ function bindEvents() {
     saveBtn.textContent = 'Сохраняю...';
 
     const saved = await persistChanges(
-      state.editingId ? `Update wish: ${title}` : `Add wish: ${title}`
+      state.editingId ? `Update wish: ${title}` : `Add wish: ${title}`,
+      { ...state.data, wishes }
     );
 
     saveBtn.disabled = false;
     if (!saved.ok) {
-      state.data.wishes = previousWishes;
       saveBtn.textContent = state.editingId ? '💾 Обновить подарок' : '💾 Сохранить в вишлист';
       feedback.textContent = saved.error;
       feedback.className = 'inline-alert error';
@@ -1858,22 +2114,23 @@ function bindEvents() {
   });
 
   $('adminWishesList').addEventListener('click', async (e) => {
+    if (!e.target.closest('button')) return;
     const editBtn = e.target.closest('[data-edit-wish]');
     if (editBtn) {
       startEditingWish(editBtn.dataset.editWish);
       return;
     }
+    if (state.editingId) return showToast('Сначала сохраните или отмените редактирование.');
 
     const delBtn = e.target.closest('[data-delete-wish]');
     if (delBtn) {
       const id = delBtn.dataset.deleteWish;
       const target = state.data.wishes.find((w) => w.id === id);
       if (!target) return;
-      const prev = structuredClone(state.data.wishes);
-      state.data.wishes = state.data.wishes.filter((w) => w.id !== id);
-      const saved = await persistChanges(`Remove wish: ${target.title}`);
+      if (!window.confirm(`Удалить «${target.title}»?`)) return;
+      const wishes = state.data.wishes.filter(w => w.id !== id);
+      const saved = await persistChanges(`Remove wish: ${target.title}`, { ...state.data, wishes });
       if (!saved.ok) {
-        state.data.wishes = prev;
         showToast(saved.error);
         return;
       }
@@ -1887,16 +2144,15 @@ function bindEvents() {
       const id = toggleBtn.dataset.toggleStatus;
       const item = state.data.wishes.find((w) => w.id === id);
       if (!item) return;
-      const prevStatus = item.status;
-      item.status = item.status === 'gifted' ? 'available' : 'gifted';
-      const saved = await persistChanges(`Toggle status for: ${item.title}`);
+      const status = item.status === 'gifted' ? 'available' : 'gifted';
+      const wishes = state.data.wishes.map(w => w.id === id ? { ...w, status } : w);
+      const saved = await persistChanges(`Toggle status for: ${item.title}`, { ...state.data, wishes });
       if (!saved.ok) {
-        item.status = prevStatus;
         showToast(saved.error);
         return;
       }
       renderAll();
-      showToast(item.status === 'gifted' ? 'Отмечено как подаренное 🎁' : 'Снова свободно ✨');
+      showToast(status === 'gifted' ? 'Отмечено как подаренное 🎁' : 'Снова свободно ✨');
       return;
     }
 
@@ -1907,14 +2163,10 @@ function bindEvents() {
       const idx = state.data.wishes.findIndex((w) => w.id === id);
       const nextIdx = idx + dir;
       if (idx < 0 || nextIdx < 0 || nextIdx >= state.data.wishes.length) return;
-      const prev = structuredClone(state.data.wishes);
-      [state.data.wishes[idx], state.data.wishes[nextIdx]] = [
-        state.data.wishes[nextIdx],
-        state.data.wishes[idx],
-      ];
-      const saved = await persistChanges('Reorder wishlist items');
+      const wishes = [...state.data.wishes];
+      [wishes[idx], wishes[nextIdx]] = [wishes[nextIdx], wishes[idx]];
+      const saved = await persistChanges('Reorder wishlist items', { ...state.data, wishes });
       if (!saved.ok) {
-        state.data.wishes = prev;
         showToast(saved.error);
         return;
       }
@@ -1926,14 +2178,15 @@ function bindEvents() {
 
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const prevProfile = structuredClone(state.data.profile);
+    if (state.editingId) return showToast('Сначала завершите редактирование подарка.');
 
     const occasionsList = $('setOccasionsInput')
       .value.split(',')
       .map((s) => s.trim())
       .filter(Boolean);
 
-    state.data.profile = {
+    const profile = {
+      ...state.data.profile,
       title: $('setTitleInput').value.trim() || 'Вишлист Даниила',
       ownerName: $('setOwnerInput').value.trim(),
       subtitle: $('setSubtitleInput').value.trim(),
@@ -1954,18 +2207,16 @@ function bindEvents() {
     btn.disabled = true;
     btn.textContent = 'Сохраняю...';
 
-    const saved = await persistChanges('Update wishlist settings');
+    const saved = await persistChanges('Update wishlist settings', { ...state.data, profile });
     btn.disabled = false;
     btn.textContent = '💾 Сохранить настройки';
 
     if (!saved.ok) {
-      state.data.profile = prevProfile;
       feedback.textContent = saved.error;
       feedback.className = 'inline-alert error';
       return;
     }
 
-    await refreshReservations();
     feedback.textContent =
       state.mode === 'github'
         ? 'Настройки сохранены в GitHub!'
@@ -1979,7 +2230,7 @@ function init() {
   initTheme();
   capturePrefillFromHash();
   bindEvents();
-  loadInitialData();
+  loadInitialData().then(openGiftLink);
 
   if (window.location.hash === '#admin') {
     renderAdminChrome();

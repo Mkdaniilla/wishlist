@@ -3,6 +3,8 @@
  * and uploading gift photos directly to the repository.
  */
 
+import { validCatalog } from './catalog.js';
+
 const GH_API = 'https://api.github.com';
 const DATA_PATH = 'data/wishes.json';
 const CONFIG_STORAGE_KEY = 'wishlist_gh_config_v1';
@@ -142,6 +144,7 @@ export async function verifyGitHubAccess({ token, owner, repo, branch }) {
     const res = await fetch(`${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
       headers: authHeaders(token),
       cache: 'no-store',
+      signal: AbortSignal.timeout(12000),
     });
 
     if (res.status === 401) {
@@ -175,7 +178,15 @@ export async function verifyGitHubAccess({ token, owner, repo, branch }) {
   }
 }
 
-export async function fetchWishesFromGitHub({ token, owner, repo, branch }) {
+export async function fetchWishesFromGitHub(config) {
+  try {
+    return await readCatalog(config);
+  } catch {
+    return { ok: false, error: 'Не удалось прочитать список на GitHub. Проверьте соединение и файл wishes.json.' };
+  }
+}
+
+async function readCatalog({ token, owner, repo, branch }) {
   const url = `${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeRepoPath(
     DATA_PATH
   )}?ref=${encodeURIComponent(branch)}`;
@@ -183,6 +194,7 @@ export async function fetchWishesFromGitHub({ token, owner, repo, branch }) {
   const res = await fetch(url, {
     headers: authHeaders(token),
     cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
   });
 
   if (res.status === 404) {
@@ -198,18 +210,17 @@ export async function fetchWishesFromGitHub({ token, owner, repo, branch }) {
 
   const file = await res.json();
   const parsed = JSON.parse(base64ToUtf8(file.content || ''));
+  if (!file.sha || !validCatalog(parsed)) {
+    return { ok: false, error: 'Неверный формат списка. Запись остановлена.' };
+  }
   return { ok: true, data: parsed, sha: file.sha };
 }
 
 export async function saveWishesToGitHub(config, wishlistData, message = 'Update wishlist items', knownSha = null) {
   const { token, owner, repo, branch } = config;
-  let sha = knownSha;
-
-  if (!sha) {
-    const existing = await fetchWishesFromGitHub(config);
-    if (!existing.ok) return existing;
-    sha = existing.sha;
-  }
+  // null is allowed only for creation. Never borrow a newer SHA for an older payload.
+  const sha = knownSha;
+  if (!validCatalog(wishlistData)) return { ok: false, error: 'Проверьте данные подарков.' };
 
   const jsonContent = JSON.stringify(wishlistData, null, 2) + '\n';
   const payload = {
@@ -231,22 +242,14 @@ export async function saveWishesToGitHub(config, wishlistData, message = 'Update
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(18000),
     });
     return res;
   };
 
-  let res = await putFile(payload);
-
-  // Never blindly overwrite newer remote commits on 409; return fresh remote state so UI syncs safely
+  const res = await putFile(payload);
   if (res.status === 409) {
-    const fresh = await fetchWishesFromGitHub(config);
-    return {
-      ok: false,
-      conflict: true,
-      remoteData: fresh.ok ? fresh.data : null,
-      remoteSha: fresh.ok ? fresh.sha : null,
-      error: 'На GitHub уже есть более свежие изменения — список обновлён, повторите действие.',
-    };
+    return { ok: false, conflict: true, error: 'Список успел измениться. Повторите сохранение.' };
   }
 
   if (!res.ok) {

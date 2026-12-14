@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Вишлист Даниила</title>
+  <title>Даниил Михайлов · Вишлист</title>
   <meta name="description" content="Пространственный вишлист с автораспознаванием товаров и анонимным бронированием на базе GitHub Pages" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎁</text></svg>" />
+  <link rel="icon" href="./assets/daniil-mikhailov.jpg" />
+  <link rel="preload" as="image" href="./assets/trail-sunset.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261213b" />
+  <link rel="stylesheet" href="./styles.css?v=20261214c" />
 </head>
 <body>
   <!-- Fixed Spatial Architectural Room Stage -->
@@ -28,25 +29,25 @@
   <header class="spatial-topbar">
     <div class="topbar-glass">
       <a href="./" class="brand" id="brandLink">
-        <span class="brand-dot">🎁</span>
-        <span class="brand-text" id="topbarBrand">Вишлист Даниила</span>
+        <span class="portrait"><img src="./assets/daniil-mikhailov.jpg" alt="" width="900" height="1200" /></span>
+        <span class="brand-text"><span id="topbarBrand">Даниил Михайлов</span><small id="brandCaption">Вишлист</small></span>
       </a>
 
       <nav class="topbar-occasions" id="occasionsFilterRow" aria-label="Фильтр по поводу"></nav>
 
       <div class="topbar-actions">
         <button type="button" class="glass-btn" id="openOverviewBtn" title="Все подарки и поиск">
-          <span>⊞</span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="pill-label" id="overviewCountLabel">Список (0)</span>
         </button>
         <button type="button" class="glass-btn" id="sharePageBtn" title="Скопировать ссылку на вишлист">
-          <span>🔗</span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
         </button>
         <button type="button" class="glass-btn" id="themeToggleBtn" title="Светлый / вечерний свет" aria-label="Переключить освещение">
-          <span id="themeIcon">🌙</span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg>
         </button>
         <button type="button" class="glass-btn glass-btn-accent" id="openAdminBtn" title="Добавить подарок или настроить">
-          <span>✨</span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg>
           <span class="pill-label" id="adminBtnLabel">Управление</span>
         </button>
       </div>
@@ -89,16 +90,19 @@
           placeholder="🔍 Поиск по названию, заметке или магазину..."
           aria-label="Поиск подарков"
         />
+        <select id="occasionFilter" class="select" aria-label="Повод"></select>
         <select id="statusFilter" class="select" aria-label="Статус">
           <option value="all">Все подарки</option>
           <option value="available">Только свободные</option>
+          <option value="mine">Мои брони</option>
           <option value="taken">Забронировано / Подарено</option>
         </select>
         <select id="budgetFilter" class="select" aria-label="Бюджет">
           <option value="all">Любой бюджет</option>
           <option value="under2k">До 2 000</option>
-          <option value="2k_10k">2 000 – 10 000</option>
-          <option value="over10k">От 10 000</option>
+          <option value="2k_10k">2 001 – 10 000</option>
+          <option value="over10k">Свыше 10 000</option>
+          <option value="unknown">Цена не указана</option>
         </select>
         <select id="sortSelect" class="select" aria-label="Сортировка">
           <option value="custom">По порядку</option>
@@ -245,7 +249,7 @@
               </div>
               <label class="checkbox-row small">
                 <input type="checkbox" id="autoCutoutCheck" checked />
-                <span>🪄 Автоматически вырезать белый фон у фото (эффект парения в комнате)</span>
+                <span>🪄 Автоматически вырезать белый фон у фото</span>
               </label>
               <div id="parseStatusBox" class="parse-status hidden" aria-live="polite"></div>
             </div>
@@ -257,7 +261,7 @@
                 <span class="wm-solid" id="previewWmBottom">LIST</span>
               </div>
               <div class="preview-stage-item" id="wishImagePreviewBox">
-                <span class="preview-empty-hint">Здесь появится фото товара на фоне комнаты · можно вставить скриншот через <strong>Ctrl+V</strong></span>
+                <span class="preview-empty-hint">Здесь появится фото товара · можно вставить скриншот через <strong>Ctrl+V</strong></span>
               </div>
               <div class="preview-ring"></div>
             </div>
@@ -446,6 +450,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261213b"></script>
+  <script type="module" src="./js/app.js?v=20261214c"></script>
 </body>
 </html>

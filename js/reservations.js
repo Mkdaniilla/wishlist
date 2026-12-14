@@ -19,7 +19,8 @@ function generateToken() {
 export function loadMyReserveTokens() {
   try {
     const raw = localStorage.getItem(MY_TOKENS_KEY);
-    return raw ? JSON.parse(raw) : {};
+    const map = raw ? JSON.parse(raw) : null;
+    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
   } catch {
     return {};
   }
@@ -34,8 +35,9 @@ function saveMyReserveToken(wishId, token) {
   }
   try {
     localStorage.setItem(MY_TOKENS_KEY, JSON.stringify(map));
+    return true;
   } catch {
-    // Ignore storage errors
+    return false;
   }
 }
 
@@ -55,8 +57,9 @@ function loadLocalReservations() {
 function saveLocalReservations(map) {
   try {
     localStorage.setItem(LOCAL_RES_KEY, JSON.stringify(map));
+    return true;
   } catch {
-    // Ignore
+    return false;
   }
 }
 
@@ -96,12 +99,16 @@ export async function fetchReservedWishIds(profile) {
       const res = await fetch(`${base}/rest/v1/reservations?select=wish_id`, {
         headers: supabaseHeaders(profile.supabaseAnonKey),
         cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) {
         return { ok: false, provider, reservedIds: new Set(), error: `Supabase HTTP ${res.status}` };
       }
       const rows = await res.json();
-      const set = new Set((rows || []).map((r) => r.wish_id));
+      if (!Array.isArray(rows) || rows.some((row) => typeof row?.wish_id !== 'string')) {
+        return { ok: false, provider, reservedIds: new Set(), error: 'Некорректные данные о бронях' };
+      }
+      const set = new Set(rows.map((r) => r.wish_id));
       return { ok: true, provider, reservedIds: set };
     } catch {
       return { ok: false, provider, reservedIds: new Set(), error: 'Не удалось загрузить брони из Supabase' };
@@ -112,12 +119,16 @@ export async function fetchReservedWishIds(profile) {
     try {
       const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
         cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) {
         return { ok: false, provider, reservedIds: new Set(), error: `Webhook HTTP ${res.status}` };
       }
       const data = await res.json();
-      const ids = Array.isArray(data?.reservedIds) ? data.reservedIds : [];
+      const ids = data?.reservedIds;
+      if (data?.ok === false || !Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+        return { ok: false, provider, reservedIds: new Set(), error: 'Некорректные данные о бронях' };
+      }
       return { ok: true, provider, reservedIds: new Set(ids) };
     } catch {
       return { ok: false, provider, reservedIds: new Set(), error: 'Не удалось загрузить брони с сервера' };
@@ -141,6 +152,7 @@ export async function reserveWishAnonymously(wishId, profile) {
       const base = cleanBaseUrl(profile.supabaseUrl);
       const res = await fetch(`${base}/rest/v1/reservations`, {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: {
           ...supabaseHeaders(profile.supabaseAnonKey),
           Prefer: 'return=minimal',
@@ -162,8 +174,7 @@ export async function reserveWishAnonymously(wishId, profile) {
         return { ok: false, error: `Ошибка бронирования (${res.status})` };
       }
 
-      saveMyReserveToken(wishId, cancelToken);
-      return { ok: true, provider };
+      return { ok: true, provider, canCancel: saveMyReserveToken(wishId, cancelToken) };
     } catch {
       return { ok: false, error: 'Не удалось подключиться к Supabase для бронирования.' };
     }
@@ -173,6 +184,7 @@ export async function reserveWishAnonymously(wishId, profile) {
     try {
       const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'reserve',
@@ -191,8 +203,7 @@ export async function reserveWishAnonymously(wishId, profile) {
       if (!res.ok || data?.ok === false) {
         return { ok: false, error: data?.error || 'Не удалось забронировать подарок.' };
       }
-      saveMyReserveToken(wishId, cancelToken);
-      return { ok: true, provider };
+      return { ok: true, provider, canCancel: saveMyReserveToken(wishId, cancelToken) };
     } catch {
       return { ok: false, error: 'Ошибка соединения с сервером бронирования.' };
     }
@@ -208,9 +219,8 @@ export async function reserveWishAnonymously(wishId, profile) {
     };
   }
   localMap[wishId] = { reservedAt: new Date().toISOString() };
-  saveLocalReservations(localMap);
-  saveMyReserveToken(wishId, cancelToken);
-  return { ok: true, provider: 'local' };
+  if (!saveLocalReservations(localMap)) return { ok: false, error: 'Не удалось сохранить бронь в этом браузере.' };
+  return { ok: true, provider, canCancel: saveMyReserveToken(wishId, cancelToken) };
 }
 
 export async function unreserveWishAnonymously(wishId, profile) {
@@ -225,6 +235,7 @@ export async function unreserveWishAnonymously(wishId, profile) {
       const base = cleanBaseUrl(profile.supabaseUrl);
       const res = await fetch(`${base}/rest/v1/rpc/unreserve_wish`, {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: supabaseHeaders(profile.supabaseAnonKey),
         body: JSON.stringify({
           p_wish_id: wishId,
@@ -236,9 +247,10 @@ export async function unreserveWishAnonymously(wishId, profile) {
       }
       const removed = await res.json();
       if (!removed) {
+        if (removed === false && getMyReserveToken(wishId) === cancelToken) saveMyReserveToken(wishId, null);
         return { ok: false, error: 'Бронь уже снята или создана с другого устройства.' };
       }
-      saveMyReserveToken(wishId, null);
+      if (getMyReserveToken(wishId) === cancelToken) saveMyReserveToken(wishId, null);
       return { ok: true };
     } catch {
       return { ok: false, error: 'Ошибка сети при снятии брони.' };
@@ -252,6 +264,7 @@ export async function unreserveWishAnonymously(wishId, profile) {
     try {
       const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'unreserve',
@@ -263,7 +276,7 @@ export async function unreserveWishAnonymously(wishId, profile) {
       if (!res.ok || data?.ok === false) {
         return { ok: false, error: data?.error || 'Не удалось снять бронь.' };
       }
-      saveMyReserveToken(wishId, null);
+      if (getMyReserveToken(wishId) === cancelToken) saveMyReserveToken(wishId, null);
       return { ok: true };
     } catch {
       return { ok: false, error: 'Ошибка сети при снятии брони.' };
@@ -272,7 +285,7 @@ export async function unreserveWishAnonymously(wishId, profile) {
 
   const localMap = loadLocalReservations();
   delete localMap[wishId];
-  saveLocalReservations(localMap);
+  if (!saveLocalReservations(localMap)) return { ok: false, error: 'Не удалось снять бронь в этом браузере.' };
   saveMyReserveToken(wishId, null);
   return { ok: true };
 }
