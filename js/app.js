@@ -1628,6 +1628,18 @@ function downloadWishesJson() {
 }
 
 function bindEvents() {
+  const portrait = $('portraitDialog');
+  $('openPortrait').addEventListener('click', () => {
+    portrait.showModal();
+    state.activeModal = portrait.id;
+  });
+  portrait.addEventListener('click', (event) => {
+    if (event.target === portrait) portrait.close();
+  });
+  portrait.addEventListener('close', () => {
+    if (state.activeModal === portrait.id) state.activeModal = null;
+  });
+
   window.addEventListener('focus', checkReservationUpdates);
   document.addEventListener('visibilitychange', checkReservationUpdates);
   window.addEventListener('online', checkReservationUpdates);
@@ -1797,6 +1809,7 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (portrait.open) return;
     if (e.key === 'Escape' && state.activeModal) {
       closeModal(state.activeModal);
       return;

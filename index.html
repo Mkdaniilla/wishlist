@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Даниил Михайлов · Вишлист</title>
   <meta name="description" content="Пространственный вишлист с автораспознаванием товаров и анонимным бронированием на базе GitHub Pages" />
-  <link rel="icon" href="./assets/daniil-avatar.webp" />
+  <link rel="icon" href="./assets/daniil-studio.webp" />
   <link rel="preload" as="image" href="./assets/trail-sunset.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261214d" />
+  <link rel="stylesheet" href="./styles.css?v=20261214e" />
 </head>
 <body>
   <!-- Fixed Spatial Architectural Room Stage -->
@@ -28,10 +28,12 @@
   <!-- Floating Glass Topbar -->
   <header class="spatial-topbar">
     <div class="topbar-glass">
-      <a href="./" class="brand" id="brandLink">
-        <span class="portrait"><img src="./assets/daniil-avatar.webp" alt="" width="720" height="1080" /></span>
-        <span class="brand-text"><span id="topbarBrand">Даниил Михайлов</span><small id="brandCaption">Вишлист</small></span>
-      </a>
+      <div class="brand">
+        <button type="button" class="portrait" id="openPortrait" aria-label="Увеличить фотографию Даниила Михайлова" aria-haspopup="dialog">
+          <img src="./assets/daniil-studio.webp" alt="" width="1200" height="1800" />
+        </button>
+        <a class="brand-text" href="./" id="brandLink"><span id="topbarBrand">Даниил Михайлов</span><small id="brandCaption">Вишлист</small></a>
+      </div>
 
       <nav class="topbar-occasions" id="occasionsFilterRow" aria-label="Фильтр по поводу"></nav>
 
@@ -53,6 +55,13 @@
       </div>
     </div>
   </header>
+
+  <dialog id="portraitDialog" aria-label="Фотография Даниила Михайлова">
+    <img src="./assets/daniil-studio.webp" alt="Даниил Михайлов" width="1200" height="1800" />
+    <form method="dialog">
+      <button aria-label="Закрыть фотографию" autofocus>×</button>
+    </form>
+  </dialog>
 
   <!-- Draft Mode Floating Pill -->
   <div id="draftBanner" class="draft-pill hidden" role="status">
@@ -454,6 +463,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261214d"></script>
+  <script type="module" src="./js/app.js?v=20261214e"></script>
 </body>
 </html>

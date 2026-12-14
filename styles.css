@@ -138,8 +138,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 14px 9px 10px;
-  border-radius: var(--radius-pill);
+  padding: 8px 14px 8px 8px;
+  border-radius: 16px;
   background: var(--glass-pill);
   backdrop-filter: blur(26px) saturate(150%);
   -webkit-backdrop-filter: blur(26px) saturate(150%);
@@ -160,21 +160,53 @@ body {
 }
 
 .portrait {
-  width: 48px;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border: 1.5px solid #e3bb97;
-  border-radius: 50%;
   flex: none;
+  width: 104px;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid #f4dfc8;
+  border-radius: 0;
+  background: linear-gradient(100deg, #d6d6d2, #f4f4f3);
+  cursor: zoom-in;
 }
 
 .portrait img {
+  display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center top;
-  /* Center the face in the circular viewport, retaining space above the head. */
-  transform: scale(2) translateX(8%);
+  object-fit: contain;
+}
+
+#portraitDialog {
+  width: min(92vw, 60vh, 900px);
+  width: min(92vw, 60dvh, 900px);
+  padding: 0;
+  border: 0;
+}
+
+#portraitDialog::backdrop {
+  background: rgba(7, 14, 17, 0.88);
+  cursor: zoom-out;
+}
+
+#portraitDialog img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+#portraitDialog button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass-pill);
+  color: white;
+  font-size: 26px;
+  cursor: pointer;
 }
 
 #brandCaption {
@@ -193,6 +225,8 @@ body {
 }
 
 .brand-text {
+  color: inherit;
+  text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -275,7 +309,7 @@ body {
 
 .draft-pill {
   position: fixed;
-  top: 90px;
+  top: 146px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 38;
@@ -410,7 +444,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 90px 84px 44px 48px;
+  padding: 146px 84px 44px 48px;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1725,7 +1759,7 @@ body {
   }
 
   .spatial-slide {
-    padding: 100px 52px 30px 20px;
+    padding: 146px 52px 30px 20px;
     justify-content: flex-start;
     overflow-y: auto;
   }
@@ -1756,6 +1790,10 @@ body {
   }
 }
 
+@media (max-width: 740px) {
+  .pill-label { display: none; }
+}
+
 @media (max-width: 600px) {
   .spatial-topbar {
     top: 10px;
@@ -1774,7 +1812,8 @@ body {
     gap: 7px;
   }
 
-  .portrait { width: 38px; }
+  .portrait { width: 76px; }
+  .brand-text { white-space: normal; line-height: 1.15; }
   #brandCaption { font-size: 0.55rem; }
   .room-backdrop { height: clamp(75vw, 44svh, 90vw); background-position: right top; }
   .spatial-product-stage { width: 65%; }
@@ -1784,7 +1823,7 @@ body {
   .glass-price-row { margin-bottom: 12px; padding-bottom: 12px; }
   .glass-desc { margin-bottom: 14px; }
   .cta-pill-dark { font-size: 0.78rem; padding: 14px 6px; }
-  .draft-pill { top: 68px; width: max-content; max-width: 96%; }
+  .draft-pill { top: 108px; width: max-content; max-width: 96%; }
   .overview-controls .select { font-size: 0.79rem; padding-inline: 6px; }
 
   .topbar-actions {
@@ -1800,10 +1839,6 @@ body {
     font-size: 0.8rem;
   }
 
-  .pill-label {
-    display: none;
-  }
-
   .vertical-slide-rail {
     right: 8px;
     padding: 8px 5px;
@@ -1816,7 +1851,7 @@ body {
   }
 
   .spatial-slide {
-    padding: 78px 36px 28px 14px;
+    padding: 108px 36px 28px 14px;
   }
 
   .spatial-product-stage {
@@ -1860,7 +1895,8 @@ body {
 }
 
 @media (max-width: 365px) {
-  .brand-text { white-space: normal; line-height: 1.12; }
+  .portrait { width: 64px; }
+  .spatial-slide { padding-top: 96px; }
   #brandCaption { display: none; }
   .topbar-actions { gap: 2px; }
 }
@@ -1873,7 +1909,10 @@ body {
 }
 
 @media (max-width: 365px) and (max-height: 620px) {
-  .glass-title { font-size: 1.06rem; }
+  .spatial-product-stage { min-height: 125px; }
+  .floating-product-wrap.is-framed .floating-product-img,
+  .floating-product-img { max-height: 98px; }
+  .glass-title { font-size: 1.06rem; margin-bottom: 8px; }
   .glass-desc { font-size: 0.84rem; margin-bottom: 8px; }
   .glass-price-row { margin-bottom: 8px; padding-bottom: 8px; }
   .cta-pill-dark { font-size: 0.69rem; }
