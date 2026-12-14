@@ -1,4 +1,5 @@
 (() => {
+  if (window !== window.top || !isWishlistPage(location.href)) return;
   try {
     document.documentElement.dataset.wishlistExt = '1';
   } catch {
@@ -11,7 +12,8 @@
   );
 
   window.addEventListener('message', async (event) => {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== location.origin || !isWishlistPage(location.href)) return;
+    if (!document.querySelector('#wishForm #wishUrlInput')) return;
     const msg = event.data;
     if (!msg || msg.source !== 'wishlist-page') return;
 

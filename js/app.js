@@ -1,12 +1,13 @@
 import { mergeCatalog, same, describeChanges, validCatalog } from './catalog.js';
 import {
   parseProductUrl,
+  productKey,
   detectStoreInfo,
   isSafeHttpUrl,
   normalizeUrl,
   buildSpatialWatermark,
   isWishlistExtensionInstalled,
-} from './parser.js';
+} from './parser.js?v=20261214d';
 import {
   detectDefaultRepoConfig,
   saveRepoConfig,
@@ -25,7 +26,7 @@ import {
   unreserveWishAnonymously,
   getMyReserveToken,
   getReservationProvider,
-} from './reservations.js?v=20261214c';
+} from './reservations.js?v=20261214d';
 import { processBlobForCutout, tryCutoutRemoteImageUrl } from './cutout.js';
 import { buildBookmarkletCode } from './bookmarklet.js';
 
@@ -700,6 +701,7 @@ function renderSpatialFeed() {
               }
 
               ${ctaHtml}
+              ${avail.isReservedByMe ? '<p class="reservation-note">Снять бронь можно только в этом браузере. Не очищайте данные сайта.</p>' : ''}
 
               ${
                 safeLink
@@ -979,6 +981,9 @@ function fillSettingsForm() {
 function renderAdminChrome() {
   $('logoutAdminBtn').textContent = state.mode === 'draft' ? 'Закрыть' : 'Выйти';
   const isAuth = state.mode === 'github' || state.mode === 'draft';
+  $('autoAddLabel').textContent = state.mode === 'github'
+    ? 'Сразу публиковать после вставки, если найдены название, цена и фото'
+    : 'Сразу добавлять в черновик, если найдены название, цена и фото';
   $('adminAuthView').classList.toggle('hidden', isAuth);
   $('adminWorkspaceView').classList.toggle('hidden', !isAuth);
   $('logoutAdminBtn').classList.toggle('hidden', !isAuth);
@@ -1012,11 +1017,9 @@ function renderAdminChrome() {
   const extBadge = $('extStatusBadge');
   if (extBadge) {
     if (isWishlistExtensionInstalled()) {
-      extBadge.innerHTML =
-        '🟢 <strong>Расширение Chrome подключено!</strong> Можете просто вставлять ссылки Яндекс Маркета, Ozon или WB прямо в поле ниже — цена и фото подгрузятся сами.';
+      extBadge.textContent = 'Расширение подключено. Если магазин требует вход, откройте товар в соседней вкладке и вставьте его ссылку.';
     } else {
-      extBadge.innerHTML =
-        'Чтобы просто вставлять ссылку в поле ниже и цена/фото подгружались сами: подключите расширение из папки <code>chrome-extension</code> в Chrome (или перетащите кнопку <strong>📌 В вишлист</strong> на панель закладок).';
+      extBadge.innerHTML = 'Если магазин скрывает цену или фото, используйте <a href="https://github.com/Mkdaniilla/wishlist/tree/main/chrome-extension" target="_blank" rel="noopener noreferrer">расширение</a> или перетащите «В вишлист» на панель закладок.';
     }
   }
 }
@@ -1152,6 +1155,7 @@ function closeModal(modalId) {
   if (saving) return;
   $(modalId).classList.add('hidden');
   if (state.activeModal === modalId) state.activeModal = null;
+  if (modalId === 'adminModal') cancelEditorWork();
   if (modalId === 'adminModal' && state.editingId) {
     resetWishForm();
   }
@@ -1223,6 +1227,7 @@ function updateEditorSpatialPreview() {
 // Each recognition owns its own set of edits. Photo work can also be
 // superseded independently, e.g. when a file is chosen while the URL loads.
 let pendingRecognition = null;
+const manualProductFields = new Set();
 let imageRevision = 0;
 
 function cancelEditorWork() {
@@ -1234,13 +1239,18 @@ function cancelEditorWork() {
 }
 
 function resetWishForm() {
+  manualProductFields.clear();
   newWishIdentity = null;
   cancelEditorWork();
   state.editingId = null;
   state.lastParsedUrl = '';
   state.currentImageIsCutout = false;
+  const autoAdd = $('autoAddCheck').checked;
+  const autoCutout = $('autoCutoutCheck').checked;
   $('wishForm').reset();
-  $('autoCutoutCheck').checked = true;
+  $('autoAddRow').classList.remove('hidden');
+  $('autoAddCheck').checked = autoAdd;
+  $('autoCutoutCheck').checked = autoCutout;
   $('wishCurrencyInput').value = state.data.profile.currency || '₽';
   $('wishPriorityInput').value = 'medium';
   $('wishStatusInput').value = 'available';
@@ -1262,6 +1272,7 @@ function startEditingWish(wishId) {
   $('wishFormFeedback').classList.add('hidden');
   newWishIdentity = null;
   state.editingId = wish.id;
+  $('autoAddRow').classList.add('hidden');
   state.lastParsedUrl = wish.url || '';
   state.currentImageIsCutout = Boolean(wish.isCutout);
   $('wishFormHeading').textContent = '✏️ Редактировать подарок';
@@ -1320,6 +1331,10 @@ async function persistChanges(commitMessage, next) {
       const fresh = await fetchWishesFromGitHub(config);
       if (!fresh.ok || !fresh.data) return { ok: false, error: fresh.error || 'Список на GitHub недоступен.' };
       const latest = mergeDataWithDefaults(fresh.data);
+      const added = next.wishes.find(w => !state.data.wishes.some(prev => prev.id === w.id));
+      if (added && duplicateWish(latest.wishes, added.url, added.id)) {
+        return { ok: false, error: 'Этот подарок уже добавлен в другой вкладке. Обновите список из GitHub.' };
+      }
       const merged = mergeCatalog(state.data, next, latest);
       if (!confirmConflicts(merged.conflicts)) {
         return { ok: false, error: 'Запись отменена. Ваши правки остались в форме.' };
@@ -1410,7 +1425,25 @@ async function attemptRemoteCutout(imageUrl, revision) {
   return false;
 }
 
-async function runUrlRecognition(force = false) {
+function duplicateWish(list, url, exceptId = null) {
+  const key = productKey(url);
+  return key && list.find(w => w.id !== exceptId && productKey(w.url) === key);
+}
+
+function imageLoads(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const timer = setTimeout(() => resolve(false), 6000);
+    img.referrerPolicy = 'no-referrer';
+    img.onload = img.onerror = () => {
+      clearTimeout(timer);
+      resolve(img.naturalWidth > 1 && img.naturalHeight > 1);
+    };
+    img.src = url;
+  });
+}
+
+async function runUrlRecognition(force = false, pasted = false) {
   const raw = $('wishUrlInput').value.trim();
   if (!raw) return;
 
@@ -1422,8 +1455,15 @@ async function runUrlRecognition(force = false) {
     return;
   }
 
+  const autoAdd = pasted && !state.editingId && $('autoAddCheck').checked && !manualProductFields.size;
+  const duplicate = duplicateWish(state.data.wishes, clean, state.editingId);
+  if (duplicate && !state.editingId) {
+    $('parseStatusBox').textContent = `Уже в списке — «${duplicate.title}». Для изменений откройте карточку в редакторе.`;
+    $('parseStatusBox').className = 'parse-status is-warn';
+    return;
+  }
   if (!force && clean === state.lastParsedUrl) return;
-  const edited = new Set();
+  const edited = new Set(pasted && !state.editingId ? manualProductFields : []);
   pendingRecognition = edited;
   const revision = ++imageRevision;
   state.lastParsedUrl = clean;
@@ -1448,7 +1488,6 @@ async function runUrlRecognition(force = false) {
   }
 
   if (pendingRecognition !== edited) return;
-  pendingRecognition = null;
   btn.disabled = false;
   btnText.textContent = '🪄 Распознать';
 
@@ -1474,36 +1513,63 @@ async function runUrlRecognition(force = false) {
     $('wishNoteInput').value = parsed.description;
   }
 
-  if (revision !== imageRevision) {
+  if (revision !== imageRevision || edited.has('wishImageInput')) {
+    box.textContent = 'Оставили ваше фото. Проверьте поля и сохраните вручную.';
+    box.className = 'parse-status is-warn';
     updateEditorSpatialPreview();
     return;
   }
   box.textContent = parsed.statusMessage;
   box.className = `parse-status ${parsed.blocked || !parsed.image ? 'is-warn' : 'is-success'}`;
 
+  let processed = false;
   if (parsed.image) {
     state.currentImageIsCutout = false;
     $('wishImageInput').value = parsed.image;
     updateEditorSpatialPreview();
     if ($('autoCutoutCheck').checked) {
-      box.textContent = `${parsed.statusMessage} Пробую убрать белый фон...`;
-      const cutSuccess = await attemptRemoteCutout(parsed.image, revision);
+      processed = await attemptRemoteCutout(parsed.image, revision).catch(() => false);
       if (revision !== imageRevision) return;
-      if (cutSuccess) {
-        box.textContent = `Готово! Распознали товар с ${parsed.store} и красиво вырезали фон ✨`;
-        box.className = 'parse-status is-success';
-      } else {
-        box.textContent = parsed.statusMessage;
-        box.className = 'parse-status is-success';
-      }
     }
   } else {
     updateEditorSpatialPreview();
   }
+
+  const missing = [];
+  if (!parsed.title) missing.push('название');
+  if (!parsed.price || parsed.price < 1) missing.push('цену');
+  if (!parsed.image) missing.push('фото');
+  if (parsed.blocked || parsed.needsReview || missing.length || (parsed.currency && !$('wishCurrencyInput').value)) {
+    box.textContent = parsed.blocked ? parsed.statusMessage :
+      missing.length ? `Не удалось получить ${missing.join(', ')}. Заполните недостающие поля и сохраните вручную.`
+        : 'Проверьте цену, валюту и фото, затем нажмите «Сохранить».';
+    box.className = 'parse-status is-warn';
+    return;
+  }
+  box.textContent = 'Название, цена и фото загружены. Проверьте карточку перед сохранением.';
+  box.className = 'parse-status is-success';
+  if (!autoAdd || edited.size || !$('autoAddCheck').checked) return;
+
+  box.textContent = 'Проверяю фотографию…';
+  const loaded = processed || await imageLoads(parsed.image);
+  if (pendingRecognition !== edited || revision !== imageRevision) return;
+  if (!loaded) {
+    box.textContent = 'Фото не открывается. Добавьте другое фото и сохраните подарок вручную.';
+    box.className = 'parse-status is-warn';
+    return;
+  }
+  if (edited.size || !$('autoAddCheck').checked || state.editingId || saving ||
+      state.activeModal !== 'adminModal' || $('tabWishes').classList.contains('hidden') ||
+      $('adminWorkspaceView').classList.contains('hidden') || $('wishUrlInput').value !== clean) {
+    box.textContent = 'Данные готовы. Проверьте изменения и сохраните вручную.';
+    return;
+  }
+  $('wishForm').requestSubmit();
 }
 
 async function handleImageUploadOrPaste(fileOrBlob, nameHint = 'gift') {
   if (!fileOrBlob) return;
+  manualProductFields.add('wishImageInput');
   const revision = ++imageRevision;
   $('parseStatusBox').classList.add('hidden');
   const preview = $('wishImagePreviewBox');
@@ -1958,7 +2024,13 @@ function bindEvents() {
 
   $('parseUrlBtn').addEventListener('click', () => runUrlRecognition(true));
   $('wishForm').addEventListener('input', (e) => {
-    pendingRecognition?.add(e.target.id);
+    const id = e.target.id;
+    if (id === 'wishUrlInput') return;
+    if (['wishTitleInput', 'wishPriceInput', 'wishImageInput', 'wishStoreInput', 'wishWatermarkInput', 'wishNoteInput', 'wishCurrencyInput'].includes(id)) {
+      if (e.target.value) manualProductFields.add(id);
+      else manualProductFields.delete(id);
+    }
+    pendingRecognition?.add(id);
   });
   $('wishUrlInput').addEventListener('input', (e) => {
     if (pendingRecognition || e.target.value.trim() !== state.lastParsedUrl) {
@@ -1966,7 +2038,17 @@ function bindEvents() {
     }
     cancelEditorWork();
     if ($('wishImagePreviewBox').querySelector('.preview-empty-hint')) updateEditorSpatialPreview();
-    if (e.inputType === 'insertFromPaste') runUrlRecognition(false);
+    if (e.inputType === 'insertFromPaste') {
+      if (!state.editingId) {
+        for (const id of ['wishTitleInput', 'wishPriceInput', 'wishImageInput', 'wishStoreInput', 'wishWatermarkInput', 'wishNoteInput']) {
+          if (!manualProductFields.has(id)) $(id).value = '';
+        }
+        if (!manualProductFields.has('wishCurrencyInput')) $('wishCurrencyInput').value = state.data.profile.currency || '₽';
+        if (!manualProductFields.has('wishImageInput')) state.currentImageIsCutout = false;
+        updateEditorSpatialPreview();
+      }
+      runUrlRecognition(false, e.isTrusted);
+    }
   });
   $('wishUrlInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -2047,6 +2129,10 @@ function bindEvents() {
 
     const rawUrl = $('wishUrlInput').value.trim();
     const cleanUrl = rawUrl ? normalizeUrl(rawUrl) || '' : '';
+    if (rawUrl && !cleanUrl) return showToast('Проверьте ссылку на магазин.');
+    if (duplicateWish(state.data.wishes, cleanUrl, state.editingId)) {
+      return showToast('Этот подарок уже есть в списке.');
+    }
     const rawPrice = $('wishPriceInput').value.trim();
     const price = rawPrice === '' ? null : Math.max(0, Math.round(Number(rawPrice)));
     const image = normalizeImagePath($('wishImageInput').value);
@@ -2099,12 +2185,18 @@ function bindEvents() {
       saveBtn.textContent = state.editingId ? '💾 Обновить подарок' : '💾 Сохранить в вишлист';
       feedback.textContent = saved.error;
       feedback.className = 'inline-alert error';
+      $('parseStatusBox').textContent = saved.error;
+      $('parseStatusBox').className = 'parse-status is-error';
       return;
     }
 
-    if (!state.editingId) state.activeSlideIndex = 0;
+    if (!state.editingId) resetFilters();
     resetWishForm();
     renderAll();
+    $('parseStatusBox').textContent = state.mode === 'github'
+      ? `Сохранено в GitHub — «${title}». Сайт обновится после публикации.`
+      : `Сохранено в черновике — «${title}».`;
+    $('parseStatusBox').className = 'parse-status is-success';
     launchConfetti();
     showToast(
       state.mode === 'github'

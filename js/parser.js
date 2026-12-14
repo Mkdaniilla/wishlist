@@ -63,7 +63,8 @@ const BLOCKED_TITLE_PATTERNS = [
   /antibot/i,
   /captcha/i,
   /showcaptcha/i,
-  /доступ ограничен/i,
+  /доступ.*(?:ограничен|запрещ[её]н)|товар не найден|страница не найдена|ошибка доступа/i,
+  /^(?:403|404|429|5\d\d)\b|temporarily unavailable/i,
   /подтвердите,?\s*что\s*вы\s*не\s*робот/i,
   /включите\s*javascript/i,
   /enable\s*javascript/i,
@@ -109,7 +110,7 @@ export function normalizeUrl(raw) {
   }
   try {
     const url = new URL(candidate);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    if (url.username || url.password || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
       return null;
     }
     for (const key of Array.from(url.searchParams.keys())) {
@@ -121,6 +122,23 @@ export function normalizeUrl(raw) {
   } catch {
     return null;
   }
+}
+
+// Compare product identities, keeping explicit variant selections.
+export function productKey(raw) {
+  const normalized = normalizeUrl(raw);
+  if (!normalized) return '';
+  const u = new URL(normalized);
+  const host = u.host.replace(/^www\./, '');
+  const id = host === 'market.yandex.ru' ? u.pathname.match(/^\/card\/[^/]+\/(\d+)\/?$/)?.[1]
+    : host === 'ozon.ru' ? u.pathname.match(/^\/product\/(?:[^/]*-)?(\d+)\/?$/)?.[1]
+    : host === 'wildberries.ru' ? u.pathname.match(/^\/catalog\/(\d+)\/detail\.aspx$/)?.[1] : null;
+  if (id) {
+    const variant = ['sku', 'size', 'color', 'variant', 'offerid'].map(k => u.searchParams.get(k) || '');
+    return JSON.stringify([host, id, ...variant]);
+  }
+  u.searchParams.sort();
+  return host + u.pathname.replace(/\/$/, '') + u.search + u.hash;
 }
 
 export function detectStoreInfo(rawUrl) {
@@ -358,10 +376,13 @@ export function normalizeCurrency(rawCurrency) {
 
 export function parsePriceValue(raw) {
   if (raw === null || raw === undefined) return { price: null, currency: null };
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-    return { price: Math.round(raw), currency: null };
+  if (typeof raw === 'number') {
+    return { price: Number.isFinite(raw) && raw >= 0.5 && raw <= 100000000 ? Math.round(raw) : null, currency: null };
   }
-  const str = String(raw).replace(/\u00A0/g, ' ').trim();
+  const str = String(raw).replace(/[\u00A0\u202f]/g, ' ').trim();
+  if (/сплит|месяц|мес\.|рассроч|балл|бонус|%|×|^\s*[-−]|[₽$€₸].*\d/i.test(str.replace(/^[$€₸]\s*/, ''))) {
+    return { price: null, currency: null };
+  }
   if (!str) return { price: null, currency: null };
 
   let detectedCurrency = null;
@@ -378,6 +399,8 @@ export function parsePriceValue(raw) {
   // Handle decimal comma/dot vs thousands separator
   if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(numStr)) {
     numStr = numStr.replace(/,/g, '');
+  } else if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(numStr)) {
+    numStr = numStr.replace(/\./g, '').replace(',', '.');
   } else if (/^\d+\.\d{2}$/.test(numStr) || /^\d+,\d{2}$/.test(numStr)) {
     numStr = numStr.replace(',', '.');
   } else if (/^\d{1,3}(\.\d{3})+$/.test(numStr)) {
@@ -386,7 +409,7 @@ export function parsePriceValue(raw) {
     numStr = numStr.replace(/,/g, '.');
   }
 
-  const parsed = Number.parseFloat(numStr);
+  const parsed = Number(numStr);
   if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100000000) {
     return { price: null, currency: detectedCurrency };
   }
@@ -456,7 +479,12 @@ function extractOfferPriceFromJsonLd(offersField) {
   const offer = Array.isArray(offersField) ? offersField[0] : offersField;
   if (!offer || typeof offer !== 'object') return { price: null, currency: null };
 
-  const rawPrice = offer.price ?? offer.lowPrice ?? offer.highPrice ?? offer.priceSpecification?.price;
+  if ((Array.isArray(offersField) && offersField.length > 1) ||
+      (offer.lowPrice != null && offer.highPrice != null && Number(offer.lowPrice) !== Number(offer.highPrice))) {
+    return { price: null, currency: null, needsReview: true };
+  }
+  const rawPrice = offer.price ?? offer.priceSpecification?.price ??
+    (offer.lowPrice != null && offer.highPrice != null ? offer.lowPrice : null);
   const rawCurrency = offer.priceCurrency ?? offer.priceSpecification?.priceCurrency;
   const parsed = parsePriceValue(rawPrice);
   return {
@@ -482,6 +510,7 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
   let price = null;
   let currency = null;
 
+  let needsReview = false;
   // 1. JSON-LD Product schema
   const ldScripts = doc.querySelectorAll('script[type="application/ld+json"]');
   for (const script of ldScripts) {
@@ -494,6 +523,7 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
         if (!image) image = extractImageFromJsonLd(product.image, pageUrl);
         if (price === null) {
           const offerData = extractOfferPriceFromJsonLd(product.offers || product);
+          needsReview ||= Boolean(offerData.needsReview);
           price = offerData.price;
           currency = offerData.currency;
         }
@@ -537,7 +567,7 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
       'meta[property="product:price:amount"]',
       'meta[property="og:price:amount"]',
       'meta[itemprop="price"]',
-      'meta[name="twitter:data1"]',
+      'meta[name="product:price:amount"]',
     ]);
     const parsed = parsePriceValue(rawMetaPrice);
     price = parsed.price;
@@ -553,6 +583,9 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
   if (price === null) {
     const priceSelectors = [
       '[itemprop="price"]',
+      '[data-auto="mainPrice"]',
+      '[data-auto="price-value"]',
+      '[data-widget="webPrice"] ins',
       '[data-price]',
       '.product-price__current',
       '.product-price',
@@ -562,7 +595,7 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
     ];
     for (const sel of priceSelectors) {
       const el = doc.querySelector(sel);
-      if (!el) continue;
+      if (!el || el.closest('del, s, [hidden]')) continue;
       const candidate = el.getAttribute('content') || el.getAttribute('data-price') || el.textContent;
       const parsed = parsePriceValue(candidate);
       if (parsed.price !== null) {
@@ -593,6 +626,7 @@ export function extractMetadataFromHtml(html, pageUrl, storeName) {
   return {
     blocked: false,
     title: cleanProductTitle(title),
+    needsReview,
     description: cleanProductDescription(description),
     image,
     price,
@@ -789,10 +823,17 @@ export async function parseProductUrl(rawUrl, options = {}) {
     const extRes = await parseUrlViaExtension(cleanUrl);
     if (extRes?.ok && extRes.data) {
       const d = extRes.data;
-      result.title = cleanProductTitle(d.title || '') || extractTitleFromUrlSlug(cleanUrl);
+      result.title = cleanProductTitle(String(d.title || ''));
+      if (isBlockedOrGenericTitle(result.title, store.name)) {
+        result.title = '';
+        result.blocked = true;
+        result.statusMessage = 'Магазин не показал карточку товара. Проверьте ссылку.';
+        return result;
+      }
       result.description = cleanProductDescription(d.description || '');
       result.image = isSafeHttpUrl(d.image) ? d.image : '';
-      result.price = Number.isFinite(Number(d.price)) && Number(d.price) > 0 ? Math.round(Number(d.price)) : null;
+      result.price = parsePriceValue(d.price).price;
+      result.needsReview = d.needsReview === true;
       result.currency = d.currency ? normalizeCurrency(d.currency) : '₽';
       result.source = 'chrome-extension';
       if (result.title && result.image && result.price !== null) {
@@ -802,7 +843,7 @@ export async function parseProductUrl(rawUrl, options = {}) {
       }
       return result;
     }
-    if (extRes?.captcha) {
+    if (extRes?.captcha || extRes?.blocked) {
       result.blocked = true;
       result.title = extractTitleFromUrlSlug(cleanUrl);
       result.statusMessage =
@@ -818,14 +859,13 @@ export async function parseProductUrl(rawUrl, options = {}) {
     htmlResult = await tryHtmlViaProxies(cleanUrl, options.customProxyUrl);
   }
 
-  const microlinkData = await tryMicrolink(cleanUrl);
-
   let blockedByHtml = false;
   if (htmlResult?.html) {
     const extracted = extractMetadataFromHtml(htmlResult.html, cleanUrl, store.name);
     if (extracted.blocked) {
       blockedByHtml = true;
     } else {
+      result.needsReview = extracted.needsReview;
       result.title = extracted.title;
       result.description = extracted.description;
       result.image = extracted.image;
@@ -835,6 +875,8 @@ export async function parseProductUrl(rawUrl, options = {}) {
     }
   }
 
+  const microlinkData = !blockedByHtml && (!result.title || !result.image || !result.price)
+    ? await tryMicrolink(cleanUrl) : null;
   if (microlinkData) {
     const mlFinalUrl = String(microlinkData.url || '');
     const mlRedirectedToCaptcha = /showcaptcha|captcha|challenge|antibot/i.test(mlFinalUrl);
@@ -848,20 +890,27 @@ export async function parseProductUrl(rawUrl, options = {}) {
       if (!result.image && microlinkData.image?.url) {
         result.image = resolveImageUrl(microlinkData.image.url, cleanUrl);
       }
+      const amount = microlinkData.price;
+      const parsed = parsePriceValue(amount?.amount ?? amount?.value ?? amount);
+      if (!result.price && parsed.price) {
+        result.price = parsed.price;
+        result.currency = normalizeCurrency(amount?.currency || microlinkData.currency || parsed.currency);
+      }
       if (!result.source) result.source = 'microlink';
-    } else if (!result.title) {
+    } else if (mlRedirectedToCaptcha || (mlTitle && BLOCKED_TITLE_PATTERNS.some(re => re.test(mlTitle)))) {
       blockedByHtml = true;
     }
   }
 
   // Only invoke public HTML fallback proxy when Microlink failed without hitting a CAPTCHA
-  if ((!result.title || !result.image) && !htmlResult && !blockedByHtml) {
+  if ((!result.title || !result.image || !result.price) && !htmlResult && !blockedByHtml) {
     const fallbackHtml = await tryHtmlViaProxies(cleanUrl, '');
     if (fallbackHtml?.html) {
       const extracted = extractMetadataFromHtml(fallbackHtml.html, cleanUrl, store.name);
       if (extracted.blocked) {
         blockedByHtml = true;
       } else {
+        result.needsReview = extracted.needsReview;
         if (!result.title && extracted.title) result.title = extracted.title;
         if (!result.description && extracted.description) result.description = extracted.description;
         if (!result.image && extracted.image) result.image = extracted.image;
@@ -874,13 +923,14 @@ export async function parseProductUrl(rawUrl, options = {}) {
     }
   }
 
+  if (blockedByHtml) result.blocked = true;
   // Fallback to URL slug if page title was blocked or missing
   if (!result.title) {
     const slugTitle = extractTitleFromUrlSlug(cleanUrl);
     if (slugTitle) {
       result.title = slugTitle;
     }
-    result.blocked = blockedByHtml || !microlinkData;
+    result.blocked = true;
   }
 
   if (result.title && result.image && result.price !== null) {

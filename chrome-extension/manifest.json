@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Вишлист Даниила — Автопарсер ссылок",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Автоматически подгружает название, реальную цену и фото товара из ссылок Яндекс Маркета, Ozon, Wildberries и других магазинов прямо в ваш вишлист.",
   "permissions": [
     "tabs",
@@ -17,11 +17,12 @@
   "content_scripts": [
     {
       "matches": [
-        "https://mkdaniilla.github.io/*",
+        "https://mkdaniilla.github.io/wishlist/*",
         "http://127.0.0.1/*",
         "http://localhost/*"
       ],
       "js": [
+        "wishlist-page.js",
         "bridge.js"
       ],
       "run_at": "document_start"

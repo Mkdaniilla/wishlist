@@ -13,7 +13,8 @@ function generateToken() {
   if (window.crypto?.randomUUID) {
     return window.crypto.randomUUID();
   }
-  return `tok_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  const bytes = window.crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function loadMyReserveTokens() {
@@ -226,11 +227,11 @@ export async function reserveWishAnonymously(wishId, profile) {
 export async function unreserveWishAnonymously(wishId, profile) {
   const provider = getReservationProvider(profile);
   const cancelToken = getMyReserveToken(wishId);
+  if (!cancelToken) {
+    return { ok: false, error: 'Отменить бронь можно только в браузере, где она была создана.' };
+  }
 
   if (provider === 'supabase') {
-    if (!cancelToken) {
-      return { ok: false, error: 'Отменить бронь можно только с устройства, на котором она была создана.' };
-    }
     try {
       const base = cleanBaseUrl(profile.supabaseUrl);
       const res = await fetch(`${base}/rest/v1/rpc/unreserve_wish`, {
@@ -246,7 +247,7 @@ export async function unreserveWishAnonymously(wishId, profile) {
         return { ok: false, error: `Не удалось снять бронь (${res.status})` };
       }
       const removed = await res.json();
-      if (!removed) {
+      if (removed !== true) {
         if (removed === false && getMyReserveToken(wishId) === cancelToken) saveMyReserveToken(wishId, null);
         return { ok: false, error: 'Бронь уже снята или создана с другого устройства.' };
       }
@@ -258,9 +259,6 @@ export async function unreserveWishAnonymously(wishId, profile) {
   }
 
   if (provider === 'webhook') {
-    if (!cancelToken) {
-      return { ok: false, error: 'Отменить бронь можно только с устройства, на котором она была создана.' };
-    }
     try {
       const res = await fetch(cleanBaseUrl(profile.reservationWebhookUrl), {
         method: 'POST',

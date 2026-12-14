@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Даниил Михайлов · Вишлист</title>
   <meta name="description" content="Пространственный вишлист с автораспознаванием товаров и анонимным бронированием на базе GitHub Pages" />
-  <link rel="icon" href="./assets/daniil-mikhailov.jpg" />
+  <link rel="icon" href="./assets/daniil-avatar.webp" />
   <link rel="preload" as="image" href="./assets/trail-sunset.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261214c" />
+  <link rel="stylesheet" href="./styles.css?v=20261214d" />
 </head>
 <body>
   <!-- Fixed Spatial Architectural Room Stage -->
@@ -29,7 +29,7 @@
   <header class="spatial-topbar">
     <div class="topbar-glass">
       <a href="./" class="brand" id="brandLink">
-        <span class="portrait"><img src="./assets/daniil-mikhailov.jpg" alt="" width="900" height="1200" /></span>
+        <span class="portrait"><img src="./assets/daniil-avatar.webp" alt="" width="720" height="1080" /></span>
         <span class="brand-text"><span id="topbarBrand">Даниил Михайлов</span><small id="brandCaption">Вишлист</small></span>
       </a>
 
@@ -234,19 +234,23 @@
             <!-- Magic URL Parser Box -->
             <div class="magic-url-box">
               <label class="field-label-strong" for="wishUrlInput">
-                🔗 Вставьте ссылку на товар — название, фото, цена и стиль сцены подтянутся сами
+                Вставьте ссылку на товар
               </label>
               <div class="url-parse-row">
                 <input
                   type="url"
                   id="wishUrlInput"
                   class="input"
-                  placeholder="https://store.steampowered.com/... или ссылка на любой магазин"
+                  placeholder="Ссылка с Маркета, Ozon, WB или другого магазина"
                 />
                 <button type="button" class="btn btn-primary" id="parseUrlBtn">
                   <span id="parseBtnText">🪄 Распознать</span>
                 </button>
               </div>
+              <label class="checkbox-row small" id="autoAddRow">
+                <input type="checkbox" id="autoAddCheck" checked />
+                <span id="autoAddLabel">Добавлять после вставки, когда найдены название, цена и фото</span>
+              </label>
               <label class="checkbox-row small">
                 <input type="checkbox" id="autoCutoutCheck" checked />
                 <span>🪄 Автоматически вырезать белый фон у фото</span>
@@ -450,6 +454,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261214c"></script>
+  <script type="module" src="./js/app.js?v=20261214d"></script>
 </body>
 </html>
