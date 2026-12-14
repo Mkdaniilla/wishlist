@@ -124,6 +124,15 @@ export function normalizeUrl(raw) {
   }
 }
 
+// Store share sheets can include a title and description alongside the URL.
+export function productUrlFromText(text) {
+  const raw = text.trim();
+  const links = raw.match(/https?:\/\/[^\s<>"«»]+/gi);
+  if (links && (links.length !== 1 || /^[a-z][\w+.-]*:(?!\/\/)/i.test(raw))) return null;
+  const clean = normalizeUrl(links?.[0] || raw);
+  return clean && new URL(clean).hostname.includes('.') ? clean : null;
+}
+
 // Compare product identities, keeping explicit variant selections.
 export function productKey(raw) {
   const normalized = normalizeUrl(raw);

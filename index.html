@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261214e" />
+  <link rel="stylesheet" href="./styles.css?v=20261214f" />
 </head>
 <body>
   <!-- Fixed Spatial Architectural Room Stage -->
@@ -219,22 +219,14 @@
 
         <!-- Tab 1: Wishes -->
         <div id="tabWishes" class="admin-tab-panel">
-          <div class="bookmarklet-box">
-            <div class="bookmarklet-head">
-              <div>
-                <strong>🧩 Автопарсер Яндекс Маркета, Ozon и WB по ссылке</strong>
-                <p id="extStatusBadge" class="muted-text small">
-                  Чтобы просто вставлять ссылку ниже и всё подгружалось само (вместе с ценой и фото): подключите мини-расширение Chrome из папки <code>chrome-extension</code> (либо перетащите кнопку <strong>📌 В вишлист</strong> на панель закладок).
-                </p>
-              </div>
-              <div class="bookmarklet-actions">
-                <a href="#" id="bookmarkletLink" class="bookmarklet-drag-pill" draggable="true">📌 В вишлист</a>
-                <button type="button" class="btn btn-sm btn-outline" id="copyBookmarkletBtn">📋 Код</button>
-              </div>
-            </div>
-          </div>
+          <form id="wishForm" class="wish-editor-card" novalidate>
+            <label for="wishUrlInput" class="field-label-strong">Вставьте ссылку на товар</label>
+            <input type="url" id="wishUrlInput" class="input" placeholder="https://…" autocomplete="off"
+              spellcheck="false" enterkeyhint="go" aria-describedby="parseStatusBox" />
+            <div id="parseStatusBox" class="parse-status hidden" role="status"></div>
+          </form>
 
-          <form id="wishForm" class="wish-editor-card">
+          <form id="editWishForm" class="wish-editor-card hidden">
             <div class="editor-head">
               <h3 id="wishFormHeading">✨ Добавить подарок по ссылке</h3>
               <button type="button" class="btn btn-sm btn-ghost hidden" id="cancelEditBtn">Отменить редактирование</button>
@@ -242,13 +234,13 @@
 
             <!-- Magic URL Parser Box -->
             <div class="magic-url-box">
-              <label class="field-label-strong" for="wishUrlInput">
+              <label class="field-label-strong" for="editUrlInput">
                 Вставьте ссылку на товар
               </label>
               <div class="url-parse-row">
                 <input
                   type="url"
-                  id="wishUrlInput"
+                  id="editUrlInput"
                   class="input"
                   placeholder="Ссылка с Маркета, Ozon, WB или другого магазина"
                 />
@@ -256,15 +248,11 @@
                   <span id="parseBtnText">🪄 Распознать</span>
                 </button>
               </div>
-              <label class="checkbox-row small" id="autoAddRow">
-                <input type="checkbox" id="autoAddCheck" checked />
-                <span id="autoAddLabel">Добавлять после вставки, когда найдены название, цена и фото</span>
-              </label>
               <label class="checkbox-row small">
                 <input type="checkbox" id="autoCutoutCheck" checked />
                 <span>🪄 Автоматически вырезать белый фон у фото</span>
               </label>
-              <div id="parseStatusBox" class="parse-status hidden" aria-live="polite"></div>
+              <div id="editorStatusBox" class="parse-status hidden" aria-live="polite"></div>
             </div>
 
             <!-- Live Spatial Preview inside Editor -->
@@ -370,7 +358,6 @@
           <div class="admin-list-section">
             <div class="admin-list-header">
               <h3>Список подарков (<span id="adminWishCount">0</span>)</h3>
-              <button type="button" class="btn btn-sm btn-outline" id="exportJsonBtn">⬇️ Скачать wishes.json</button>
             </div>
             <div id="adminWishesList" class="admin-wishes-list"></div>
           </div>
@@ -378,6 +365,22 @@
 
         <!-- Tab 2: Settings -->
         <div id="tabSettings" class="admin-tab-panel hidden">
+          <div class="bookmarklet-box">
+            <div class="bookmarklet-head">
+              <div>
+                <strong>🧩 Автопарсер Яндекс Маркета, Ozon и WB по ссылке</strong>
+                <p id="extStatusBadge" class="muted-text small">
+                  Чтобы просто вставлять ссылку ниже и всё подгружалось само (вместе с ценой и фото): подключите мини-расширение Chrome из папки <code>chrome-extension</code> (либо перетащите кнопку <strong>📌 В вишлист</strong> на панель закладок).
+                </p>
+              </div>
+              <div class="bookmarklet-actions">
+                <a href="#" id="bookmarkletLink" class="bookmarklet-drag-pill" draggable="true">📌 В вишлист</a>
+                <button type="button" class="btn btn-sm btn-outline" id="copyBookmarkletBtn">📋 Код</button>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-sm btn-outline" id="exportJsonBtn">⬇️ Скачать wishes.json</button>
           <form id="settingsForm" class="wish-editor-card">
             <h3>⚙️ Профиль и оформление</h3>
             <div class="form-grid-2">
@@ -463,6 +466,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261214e"></script>
+  <script type="module" src="./js/app.js?v=20261214f"></script>
 </body>
 </html>

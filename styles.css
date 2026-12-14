@@ -1122,7 +1122,26 @@ body {
   transition: transform 0.18s ease, border-color 0.2s ease;
 }
 
-.overview-card:hover {
+.overview-card.is-taken .overview-card-media {
+  filter: grayscale(1) brightness(0.42);
+}
+
+.overview-card:disabled {
+  background: #101c21;
+  color: #a9b5b9;
+  cursor: not-allowed;
+}
+
+.overview-card:disabled .overview-card-meta {
+  flex-wrap: wrap;
+}
+
+.overview-card:disabled .overview-card-meta span:last-child {
+  color: #f5cca8;
+  font-weight: 700;
+}
+
+.overview-card:hover:not(:disabled) {
   transform: translateY(-3px);
   border-color: rgba(255, 255, 255, 0.34);
 }
@@ -1460,7 +1479,13 @@ body {
   flex: 1;
 }
 
+#wishForm .input {
+  min-width: 0;
+  font-size: 1rem;
+}
+
 .parse-status {
+  overflow-wrap: anywhere;
   padding: 8px 12px;
   border-radius: 10px;
   font-size: 0.84rem;

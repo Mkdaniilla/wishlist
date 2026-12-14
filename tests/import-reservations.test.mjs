@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { productKey, parsePriceValue, normalizeUrl } from '../js/parser.js';
+import { productUrlFromText, productKey, parsePriceValue, normalizeUrl } from '../js/parser.js';
 import { reserveWishAnonymously, unreserveWishAnonymously } from '../js/reservations.js';
+
+test('import accepts one product link, including text shared from a store', () => {
+  const url = 'https://market.yandex.ru/card/jersey/123?sku=5';
+  assert.equal(productUrlFromText('Велоджерси ' + url + '&utm_medium=share со скидкой'), url);
+  assert.equal(productUrlFromText('shop.example/item'), 'https://shop.example/item');
+  assert.equal(productUrlFromText(url + ' ' + url), null);
+  assert.equal(productUrlFromText('javascript:alert(1)'), null);
+  assert.equal(productUrlFromText('не ссылка'), null);
+});
 
 test('duplicate detection ignores attribution and retains variants', () => {
   const url = 'https://market.yandex.ru/card/pump/123456';
