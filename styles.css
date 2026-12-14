@@ -1338,10 +1338,6 @@ body {
   font-weight: 700;
 }
 
-.token-guide a {
-  color: #ffb199;
-}
-
 .admin-tabs {
   display: flex;
   gap: 8px;
