@@ -90,31 +90,6 @@
       "status": "available",
       "note": "Удобное нагрудное крепление для телефона — отлично подходит для съёмки велопоездок от первого лица.",
       "createdAt": "2026-12-12T00:40:00.000Z"
-    },
-    {
-      "id": "w_giyo_gp42s_pump",
-      "title": "Насос велосипедный GIYO GP-42S (T-образная ручка, AV/FV)",
-      "url": "https://market.yandex.ru/card/nasos-velosipednyy-giyo-gp-42s-t-obraznaya-ruchka-avfv/103195221366?do-waremd5=7HDgIuTPUqyRP9P8cbnGjQ&nid=65411960&ogV=418&bnplSelectedPlan=4",
-      "price": null,
-      "currency": "₽",
-      "store": "Яндекс Маркет",
-      "image": "assets/uploads/giyo-gp42s-pump.webp",
-      "isCutout": true,
-      "watermark": "GIYO GP-42S",
-      "specs": [
-        "T-ручка",
-        "AV / FV",
-        "До 120 PSI",
-        "Компактный"
-      ],
-      "occasions": [
-        "Книги и хобби",
-        "Просто так"
-      ],
-      "priority": "medium",
-      "status": "available",
-      "note": "Компактный телескопический велонасос с удобной T-образной ручкой, подходит под авто (AV) и вело (FV) ниппель.",
-      "createdAt": "2026-12-12T00:41:00.000Z"
     }
   ]
 }
